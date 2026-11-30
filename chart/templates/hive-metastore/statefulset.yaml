@@ -53,6 +53,7 @@ spec:
             timeoutSeconds: 5
             failureThreshold: 6
           env:
+            {{- include "peaka.extraJavaToolOptions.env" . | nindent 12 }}
             - name: METASTORE_DB_HOSTNAME
               value: {{ include "peaka.metastore.host" . }}
             - name: METASTORE_DB_PORT

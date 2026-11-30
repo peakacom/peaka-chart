@@ -66,6 +66,7 @@ spec:
           resources:
 {{ toYaml .Values.kafkaConnect.resources | indent 12 }}
           env:
+            {{- include "peaka.extraJavaToolOptions.env" . | nindent 12 }}
             - name: CONNECT_REST_ADVERTISED_HOST_NAME
               valueFrom:
                 fieldRef:
