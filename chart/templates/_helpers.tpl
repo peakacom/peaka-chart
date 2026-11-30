@@ -235,7 +235,6 @@ MONITORING_SERVICE_INTERNAL_URL: http://{{ include "peaka.fullname" . }}-be-moni
 EXPRESS_WORKFLOW_WORKER_BASE_URL: http://{{ include "peaka.fullname" . }}-be-workflow-worker-express.{{ .Release.Namespace }}.svc.cluster.local:80
 SEARCH_SERVICE_URL: http://{{ include "peaka.fullname" . }}-be-search-service.{{ .Release.Namespace }}.svc.cluster.local:80
 SQL_SERVICE_URL: http://{{ include "peaka.fullname" . }}-be-sql-service.{{ .Release.Namespace }}.svc.cluster.local:80
-MONITORING_SERVICE_INTERNAL_URL: "http://{{ include "peaka.fullname" . }}-be-monitoring-service.{{ .Release.Namespace }}.svc.cluster.local:80"
 
 JEXL_ADDRESS: localhost:8080
 SIDECAR_PORT: "8080"
@@ -319,10 +318,21 @@ MANAGEMENT_ENDPOINT_HEALTH_VALIDATE_GROUP_MEMBERSHIP: "false"
 {{- /* Java heap = 70% of each container's memory limit. Node heap is a fixed 768 MiB, so Node limits stay >= 1Gi. */}}
 NODE_OPTIONS: --max-old-space-size=768
 {{- if eq (include "peaka.customCA.enabled" .) "true" }}
-JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=70.0 -Djavax.net.ssl.trustStore=/truststore/cacerts -Djavax.net.ssl.trustStorePassword=changeit
+JAVA_TOOL_OPTIONS: {{ printf "-XX:MaxRAMPercentage=70.0 -Djavax.net.ssl.trustStore=/truststore/cacerts -Djavax.net.ssl.trustStorePassword=changeit %s" (default "" .Values.global.extraJavaToolOptions) | trim | quote }}
 NODE_EXTRA_CA_CERTS: /custom-ca-bundle/ca-bundle.crt
 {{- else }}
-JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=70.0
+JAVA_TOOL_OPTIONS: {{ printf "-XX:MaxRAMPercentage=70.0 %s" (default "" .Values.global.extraJavaToolOptions) | trim | quote }}
+{{- end }}
+{{- end -}}
+
+{{/*
+JAVA_TOOL_OPTIONS entry for Java workloads that do not read the shared env ConfigMap (hive metastore, Kafka Connect).
+Renders nothing unless global.extraJavaToolOptions is set.
+*/}}
+{{- define "peaka.extraJavaToolOptions.env" -}}
+{{- with .Values.global.extraJavaToolOptions }}
+- name: JAVA_TOOL_OPTIONS
+  value: {{ . | quote }}
 {{- end }}
 {{- end -}}
 

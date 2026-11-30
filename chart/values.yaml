@@ -23,6 +23,13 @@ global:
   #         -----END CERTIFICATE-----
   customCACertificates: []
 
+  # Extra JVM options for every Peaka Java workload, appended to JAVA_TOOL_OPTIONS (be-* services, Trino, the
+  # data migrator, hive metastore and Kafka Connect). Every JVM reads JAVA_TOOL_OPTIONS at start, so a value here
+  # reaches all of them without per-service settings. An option the JVM does not recognise stops it from starting.
+  # The Bitnami Kafka broker is a subchart: give it the same option through kafka.extraEnvVars.
+  # Example: extraJavaToolOptions: "-XX:-UseBASE64Intrinsics"
+  extraJavaToolOptions: ""
+
 # Override the name of the chart. Useful to avoid collisions or enforce naming conventions.
 nameOverride: ""
 
