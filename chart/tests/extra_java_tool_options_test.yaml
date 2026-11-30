@@ -24,7 +24,7 @@ tests:
     asserts:
       - matchRegex:
           path: data.JAVA_TOOL_OPTIONS
-          pattern: " -XX:-UseBASE64Intrinsics$"
+          pattern: "(^|\\s)-XX:-UseBASE64Intrinsics$"
 
   - it: gives the hive metastore its own JAVA_TOOL_OPTIONS
     template: templates/hive-metastore/statefulset.yaml
