@@ -1,3 +1,6 @@
+{{- if or (hasSuffix "pgcat" .Values.pgcat.image.repository) (hasPrefix "v1." (toString .Values.pgcat.image.tag)) }}
+{{- fail "pgcat.image points to pgcat, but the pgcat key now runs PgBouncer: remove pgcat.image.repository and pgcat.image.tag from your values" }}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -58,17 +61,10 @@ spec:
           {{- end }}
           image: "{{ .Values.pgcat.image.repository }}:{{ .Values.pgcat.image.tag }}"
           imagePullPolicy: {{ .Values.pgcat.image.pullPolicy | default "IfNotPresent" }}
-          env:
-          {{- if eq (include "peaka.customCA.enabled" .) "true" }}
-            - name: SSL_CERT_FILE
-              value: "/custom-ca-bundle/ca-certificates.crt"
-          {{- end }}
+          args: ["/etc/pgbouncer/pgbouncer.ini"]
           ports:
             - name: pgcat
               containerPort: {{ .Values.pgcat.configuration.general.port }}
-              protocol: TCP
-            - name: prometheus
-              containerPort: {{ .Values.pgcat.configuration.general.prometheus_exporter_port }}
               protocol: TCP
           livenessProbe:
             tcpSocket:
@@ -79,7 +75,7 @@ spec:
           resources:
             {{- toYaml .Values.pgcat.resources | nindent 12 }}
           volumeMounts:
-          - mountPath: /etc/pgcat
+          - mountPath: /etc/pgbouncer
             name: config
           {{- if eq (include "peaka.customCA.enabled" .) "true" }}
           - name: custom-ca-bundle
@@ -102,6 +98,13 @@ spec:
       - secret:
           defaultMode: 420
           secretName: {{ include "peaka.pgcat.fullname" . }}
+          items:
+            - key: pgbouncer.ini
+              path: pgbouncer.ini
+            - key: userlist.txt
+              path: userlist.txt
+            - key: hba.conf
+              path: hba.conf
         name: config
       {{- if eq (include "peaka.customCA.enabled" .) "true" }}
       - name: custom-ca-certs
