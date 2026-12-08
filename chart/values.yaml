@@ -242,8 +242,8 @@ tls:
 dataMigrator:
   image:
     name: be-data-migrator
-    tag: v1.0.10
-    imagePullPolicy: IfNotPresent
+    tag: feature_dev-4250
+    imagePullPolicy: Always
 
 # peaka uses postgresql to persist some internal data.
 # If externalPostgresql is used, set postgresql.enabled to false
@@ -1403,8 +1403,8 @@ trino:
       other: { running: 5, queued: 100 }
   image:
     name: trino
-    pullPolicy: IfNotPresent
-    tag: v1.0.54
+    pullPolicy: Always
+    tag: test_dev-4250-semantic
   initContainers: {}
   auth: {}
     # Set username and password
@@ -1644,7 +1644,7 @@ authService:
   replicaCount: 1
   image:
     name: be-auth-service
-    tag: v0.0.21
+    tag: v0.0.23
     imagePullPolicy: IfNotPresent
   resources:
     requests:
@@ -1691,8 +1691,8 @@ cloudGateway:
   replicaCount: 1
   image:
     name: be-cloud-gateway
-    tag: v1.0.22
-    imagePullPolicy: IfNotPresent
+    tag: feature_dev-4250
+    imagePullPolicy: Always
   resources:
     requests:
       cpu: 100m
@@ -1739,7 +1739,7 @@ collabSharedb:
   replicaCount: 1
   image:
     name: be-collab-sharedb
-    tag: v1.0.1
+    tag: v1.0.4
     imagePullPolicy: IfNotPresent
   resources:
     requests:
@@ -1783,11 +1783,11 @@ dataCache:
   replicaCount: 1
   image:
     name: be-data-cache
-    tag: v1.0.22
-    imagePullPolicy: IfNotPresent
+    tag: feature_dev-4250
+    imagePullPolicy: Always
   sidecar:
     imageName: be-common-flow-utilities-service
-    imageTag: v0.0.21
+    imageTag: v0.0.23
     imagePullPolicy: IfNotPresent
     # Node holds ~0.25Gi beyond its 768 MiB heap; cloud peaks at ~1Gi.
     resources:
@@ -1844,8 +1844,8 @@ dataRest:
   replicaCount: 1
   image:
     name: be-data-rest
-    tag: v1.0.44
-    imagePullPolicy: IfNotPresent
+    tag: feature_dev-4250
+    imagePullPolicy: Always
   resources:
     requests:
       cpu: 250m
@@ -1884,7 +1884,7 @@ dispatcher:
   replicaCount: 1
   image:
     name: be-dispatcher
-    tag: v1.0.1
+    tag: v1.0.2
     imagePullPolicy: IfNotPresent
   resources:
     requests:
@@ -2032,7 +2032,7 @@ mcpServer:
   replicaCount: 1
   image:
     name: peaka-mcp-server
-    tag: v0.15.4
+    tag: v0.15.5
     imagePullPolicy: IfNotPresent
   resources:
     requests:
@@ -2069,7 +2069,7 @@ metadataService:
   replicaCount: 1
   image:
     name: be-metadata-service
-    tag: v1.0.1
+    tag: v1.0.3
     imagePullPolicy: IfNotPresent
   initContainer:
     image:
@@ -2129,7 +2129,7 @@ monitoringService:
   replicaCount: 1
   image:
     name: be-monitoring-service
-    tag: v1.0.6
+    tag: v1.0.8
     imagePullPolicy: IfNotPresent
   resources:
     requests:
@@ -2178,7 +2178,7 @@ oauth2AuthorizationServer:
   replicaCount: 1
   image:
     name: be-oauth2-authorization-server
-    tag: v1.0.4
+    tag: v1.0.12
     imagePullPolicy: IfNotPresent
   resources:
     requests:
@@ -2225,8 +2225,8 @@ permissionService:
   replicaCount: 1
   image:
     name: be-permission-service
-    tag: v1.0.0
-    imagePullPolicy: IfNotPresent
+    tag: feature_dev-4250
+    imagePullPolicy: Always
   resources:
     requests:
       cpu: 50m
@@ -2373,8 +2373,8 @@ searchService:
   replicaCount: 1
   image:
     name: be-search-service
-    tag: v1.0.14
-    imagePullPolicy: IfNotPresent
+    tag: feature_dev-4250
+    imagePullPolicy: Always
   resources:
     requests:
       cpu: 50m
@@ -2415,7 +2415,7 @@ secretStoreService:
   secretEncryptionKey: "XXjAe6xLfVWTG5Rf"
   image:
     name: be-secret-store-service
-    tag: v0.0.20
+    tag: v0.0.23
     imagePullPolicy: IfNotPresent
   resources:
     requests:
@@ -2464,8 +2464,8 @@ studioApi:
   replicaCount: 1
   image:
     name: be-studio-api
-    tag: v1.0.62
-    imagePullPolicy: IfNotPresent
+    tag: feature_dev-4250
+    imagePullPolicy: Always
   resources:
     requests:
       cpu: 250m
@@ -2513,7 +2513,7 @@ tokenService:
   replicaCount: 1
   image:
     name: be-token-service
-    tag: v1.0.7
+    tag: v1.0.12
     imagePullPolicy: IfNotPresent
   resources:
     requests:
@@ -2596,7 +2596,7 @@ workflowHistory:
   replicaCount: 1
   image:
     name: be-workflow-history
-    tag: v1.0.0
+    tag: v1.0.1
     imagePullPolicy: IfNotPresent
   resources:
     requests:
@@ -2645,7 +2645,7 @@ workflowStarter:
   replicaCount: 1
   image:
     name: be-workflow-starter
-    tag: v1.0.7
+    tag: v1.0.8
     imagePullPolicy: IfNotPresent
   resources:
     requests:
@@ -2679,11 +2679,11 @@ workflowWorkerExpress:
   replicaCount: 1
   image:
     name: be-workflow-worker-express
-    tag: v1.0.7
+    tag: v1.0.8
     imagePullPolicy: IfNotPresent
   sidecar:
     imageName: be-common-flow-utilities-service
-    imageTag: v0.0.21
+    imageTag: v0.0.23
     imagePullPolicy: IfNotPresent
     # Node holds ~0.25Gi beyond its 768 MiB heap; cloud peaks at ~1Gi.
     resources:
@@ -2739,7 +2739,7 @@ sqlService:
   replicaCount: 1
   image:
     name: be-sql-service
-    tag: v1.0.0
+    tag: v1.0.2
     imagePullPolicy: IfNotPresent
   resources:
     requests:
@@ -2780,8 +2780,8 @@ studioWeb:
   replicaCount: 1
   image:
     name: fe-studio-app
-    tag: v1.2.23
-    imagePullPolicy: IfNotPresent
+    tag: feature_dev-4250
+    imagePullPolicy: Always
   resources:
     requests:
       cpu: 50m
