@@ -1,0 +1,57 @@
+# Overlay for the Paycell demo environment (onpremise.peaka.dev on AWS EKS,
+# infrastructure in code2io/infra-onprem-test-aws). Apply on top of the
+# environment's own values, which hold the secrets and stay out of git:
+#   helm upgrade --install peaka ./chart -n peaka -f <environment values> -f chart/overlays/paycell-demo.yaml
+
+# The data lake moves from GCS to the in-cluster MinIO.
+externalObjectStore:
+  enabled: false
+
+minio:
+  # quay.io/minio/minio no longer serves anonymous pulls (401); use the
+  # UBI-wrapped copy in GAR, as the redhat-certified branch does.
+  image:
+    repository: europe-west3-docker.pkg.dev/code2-324814/peaka-ubi-images/minio
+    tag: RELEASE.2024-03-03T17-50-39Z-ubi.3
+  imagePullSecrets:
+    - name: peaka-docker-registry
+  persistence:
+    size: 200Gi
+
+# TLS stays as before: tls.enabled is false in the base values, so ingress-nginx
+# terminates TLS with the tls-ingress secret (now issued by cert-manager) and
+# forwards to traefik's web entrypoint, where the routes live.
+
+trino:
+  server:
+    workers: 2
+  coordinator:
+    nodeSelector:
+      peaka.io/role: trino-coordinator
+    tolerations:
+      - key: dedicated
+        operator: Equal
+        value: trino-coordinator
+        effect: NoSchedule
+    jvm:
+      maxRAMPercentage: 70
+    resources:
+      requests:
+        cpu: 12
+        memory: 48Gi
+      limits:
+        memory: 48Gi
+  worker:
+    nodeSelector:
+      peaka.io/role: trino-worker
+    tolerations:
+      - key: dedicated
+        operator: Equal
+        value: trino-worker
+        effect: NoSchedule
+    resources:
+      requests:
+        cpu: 14
+        memory: 52Gi
+      limits:
+        memory: 52Gi
