@@ -325,6 +325,11 @@ minio:
   mcImage:
     repository: docker.io/pgsty/mc
     tag: RELEASE.2026-12-07T07-00-00Z
+  # Standalone MinIO runs one pod on a ReadWriteOnce PVC. The subchart's
+  # default RollingUpdate (maxSurge 100%) starts a second pod on the same volume,
+  # which hangs on a multi-attach error or runs two servers on one data dir.
+  deploymentUpdate:
+    type: Recreate
   # Upstream minio chart defaults to requests.memory=16Gi (no limit); that
   # forces scheduling onto a node with 16Gi free and, on clusters with a
   # LimitRange, makes the pod invalid (request > injected default limit) so
