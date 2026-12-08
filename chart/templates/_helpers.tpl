@@ -305,6 +305,7 @@ CUSTOM_ROLES_ENFORCEMENT_ENABLED: {{ .Values.accessControl.customRolesEnforcemen
 CUSTOM_ROLES_ENFORCEMENT_SHADOW: {{ .Values.accessControl.customRolesEnforcement.shadow | quote }}
 PROJECT_ACCESS_GUARD_ENABLED: {{ .Values.accessControl.projectAccessGuard.enabled | quote }}
 PROJECT_ACCESS_GUARD_SHADOW: {{ .Values.accessControl.projectAccessGuard.shadow | quote }}
+CUSTOMER_IMPERSONATION_ENABLED: {{ .Values.accessControl.customerImpersonation.enabled | default false | quote }}
 METADATA_REFRESH_CRON_ENABLED: {{ .Values.metadataRefreshCronEnabled | quote }}
 SEMANTIC_MODEL_ENABLED: {{ .Values.semanticModelEnabled | quote }}
 SEMANTIC_DISCOVERY_ENABLED: {{ .Values.semanticDiscoveryEnabled | quote }}

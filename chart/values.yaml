@@ -60,6 +60,10 @@ accessControl:
   projectAccessGuard:
     enabled: true
     shadow: false
+  # studio-api: organization admins and owners may impersonate the non-admin members of their own organization,
+  # for example to test roles or to create a project key that acts as that member.
+  customerImpersonation:
+    enabled: false
 
 # search: the scheduled sweep that refreshes every catalog's metadata. Off: refreshes run only when asked for.
 metadataRefreshCronEnabled: false

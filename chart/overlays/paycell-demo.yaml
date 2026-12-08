@@ -48,3 +48,8 @@ trino:
         memory: 52Gi
       limits:
         memory: 52Gi
+
+# The demo creates each persona's project key by impersonating that persona.
+accessControl:
+  customerImpersonation:
+    enabled: true
