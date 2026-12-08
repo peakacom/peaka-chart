@@ -316,6 +316,15 @@ minio:
   enabled: true
   mode: standalone
   replicas: 1
+  # Silo (github.com/pgsty/silo) is a drop-in MinIO fork: same on-disk format
+  # and MINIO_* env vars. Its entrypoint maps the subchart's `minio server`
+  # command to the `silo` binary. quay.io/minio images are no longer pullable.
+  image:
+    repository: docker.io/pgsty/silo
+    tag: RELEASE.2026-12-07T07-00-00Z
+  mcImage:
+    repository: docker.io/pgsty/mc
+    tag: RELEASE.2026-12-07T07-00-00Z
   # Upstream minio chart defaults to requests.memory=16Gi (no limit); that
   # forces scheduling onto a node with 16Gi free and, on clusters with a
   # LimitRange, makes the pod invalid (request > injected default limit) so
