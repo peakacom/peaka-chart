@@ -8,13 +8,6 @@ externalObjectStore:
   enabled: false
 
 minio:
-  # quay.io/minio/minio no longer serves anonymous pulls (401); use the
-  # UBI-wrapped copy in GAR, as the redhat-certified branch does.
-  image:
-    repository: europe-west3-docker.pkg.dev/code2-324814/peaka-ubi-images/minio
-    tag: RELEASE.2024-03-03T17-50-39Z-ubi.3
-  imagePullSecrets:
-    - name: peaka-docker-registry
   persistence:
     size: 200Gi
 
