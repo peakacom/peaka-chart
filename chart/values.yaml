@@ -314,6 +314,31 @@ hiveMetastore:
       memory: 3Gi
   servicePort: 9083
 
+# Storage a user attaches to a project at runtime (DEV-4250, "External Storage" in the product): the
+# project keeps its caches and materialized queries in the user's own S3 bucket. Unrelated to
+# externalObjectStore, which moves Peaka's default storage to an outside object store. It needs a second
+# Hive Metastore whose image carries PeakaS3ClientFactory; data-rest finds it through
+# EXTERNAL_STORAGE_HMS_URI. The image is a feature-branch build (hive-metastore feature/peaka-s3-client-factory).
+attachedStorage:
+  enabled: false
+  metastore:
+    image:
+      registry:
+      name: hive-metastore
+      tag: feature_peaka-s3-client-factory
+      pullPolicy: Always
+    dbName: peaka_attached_storage_metastore_db
+    hadoopHeapSize: 1024
+    resources:
+      requests:
+        cpu: 100m
+        memory: 768Mi
+      limits:
+        memory: 2Gi
+    servicePort: 9083
+    nodeSelector: {}
+    tolerations: []
+
 # s3 compatible object storage configuration. By default, Peaka uses MinIO.
 # for the full list of values, see https://github.com/minio/minio/tree/master/helm/minio
 minio:
@@ -2531,7 +2556,7 @@ tokenService:
   replicaCount: 1
   image:
     name: be-token-service
-    tag: v1.0.12
+    tag: v1.0.14
     imagePullPolicy: IfNotPresent
   resources:
     requests:

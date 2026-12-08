@@ -53,3 +53,7 @@ trino:
 accessControl:
   customerImpersonation:
     enabled: true
+
+# Item 5: the second Hive Metastore for storage attached to a project at runtime.
+attachedStorage:
+  enabled: true

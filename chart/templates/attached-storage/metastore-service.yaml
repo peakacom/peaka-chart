@@ -1,0 +1,15 @@
+{{- if .Values.attachedStorage.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "peaka.attachedStorage.metastore.name" . }}
+  labels:
+    app.kubernetes.io/name: {{ include "peaka.attachedStorage.metastore.name" . }}
+spec:
+  ports:
+    - name: thrift
+      port: {{ .Values.attachedStorage.metastore.servicePort }}
+      protocol: TCP
+  selector:
+    app.kubernetes.io/name: {{ include "peaka.attachedStorage.metastore.name" . }}
+{{- end }}

@@ -1,0 +1,82 @@
+{{- if .Values.attachedStorage.enabled }}
+{{- $m := .Values.attachedStorage.metastore }}
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ include "peaka.attachedStorage.metastore.name" . }}
+  labels:
+    app.kubernetes.io/name: {{ include "peaka.attachedStorage.metastore.name" . }}
+    {{- include "peaka.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "peaka.attachedStorage.metastore.name" . }}
+  serviceName: {{ include "peaka.attachedStorage.metastore.name" . }}
+  replicas: 1
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ include "peaka.attachedStorage.metastore.name" . }}
+        {{- include "peaka.labels" . | nindent 8 }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/attached-storage/metastore-configmap.yaml") . | sha256sum }}
+    spec:
+      imagePullSecrets:
+        {{- if .Values.peakaContainerRegistryAccessSecret }}
+        - name: {{ .Values.peakaContainerRegistryAccessSecret.name }}
+        {{- end }}
+        {{- range $_, $secret := .Values.imagePullSecrets }}
+        - name: {{ $secret }}
+        {{- end }}
+      initContainers:
+        # The metastore has its own database; postgres' initdb only runs on a fresh
+        # volume, so create it here when it is missing. schematool fills it at start.
+        - name: create-database
+          image: {{ default (include "peaka.image.registry" .) .Values.postgresql.image.registry }}/{{ .Values.postgresql.image.name }}:{{ .Values.postgresql.image.tag }}
+          command:
+            - /bin/sh
+            - -c
+            - |
+              until pg_isready -h "$PGHOST" -p "$PGPORT"; do sleep 2; done
+              psql -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname = '$DB'" | grep -q 1 \
+                || psql -d postgres -c "CREATE DATABASE \"$DB\" WITH OWNER \"$PGUSER\""
+          env:
+            - name: PGHOST
+              value: {{ include "peaka.metastore.host" . }}
+            - name: PGPORT
+              value: {{ include "peaka.metastore.port" . | quote }}
+            - name: PGUSER
+              value: {{ include "peaka.metastore.user" . | quote }}
+            - name: PGPASSWORD
+              value: {{ include "peaka.metastore.password" . | quote }}
+            - name: DB
+              value: {{ $m.dbName | quote }}
+      containers:
+        - name: metastore
+          image: {{ default (include "peaka.image.registry" .) $m.image.registry }}/{{ $m.image.name }}:{{ $m.image.tag }}
+          imagePullPolicy: {{ $m.image.pullPolicy | quote }}
+          {{- with $m.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          env:
+            {{- include "peaka.extraJavaToolOptions.env" . | nindent 12 }}
+            - name: METASTORE_DB_HOSTNAME
+              value: {{ include "peaka.metastore.host" . }}
+            - name: METASTORE_DB_PORT
+              value: {{ include "peaka.metastore.port" . | quote }}
+            - name: HADOOP_HEAPSIZE
+              value: {{ $m.hadoopHeapSize | quote }}
+            - name: METASTORE_TYPE
+              value: "postgres"
+          volumeMounts:
+            - name: hive-config
+              mountPath: /opt/hive/conf/metastore-site.xml
+              subPath: metastore-site.xml
+      volumes:
+        - name: hive-config
+          configMap:
+            name: {{ include "peaka.attachedStorage.metastore.name" . }}
+      {{- include "peaka.common.nodeSelector" ( dict "nodeSelector" $m.nodeSelector "global" $.Values.global) | nindent 6 }}
+      {{- include "peaka.common.tolerations" ( dict "tolerations" $m.tolerations "global" $.Values.global) | nindent 6 }}
+{{- end }}

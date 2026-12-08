@@ -1,0 +1,58 @@
+{{- if .Values.attachedStorage.enabled }}
+# Hive Metastore for storage a user attaches to a project at runtime (DEV-4250,
+# "External Storage" in the product). It holds no S3 keys:
+# PeakaS3ClientFactory looks a bucket up in the secret store and reads the keys
+# of the EXTERNAL_STORAGE connection that bucket is registered to.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "peaka.attachedStorage.metastore.name" . }}
+  labels:
+    app.kubernetes.io/name: {{ include "peaka.attachedStorage.metastore.name" . }}
+data:
+  metastore-site.xml: |
+    <?xml version="1.0"?>
+    <?xml-stylesheet type="text/xsl" href="configuration.xsl"?>
+    <configuration>
+      <property>
+          <name>metastore.thrift.uris</name>
+          <value>{{ include "peaka.attachedStorage.metastore.uri" . }}</value>
+      </property>
+      <property>
+          <name>metastore.task.threads.always</name>
+          <value>org.apache.hadoop.hive.metastore.events.EventCleanerTask</value>
+      </property>
+      <property>
+          <name>metastore.expression.proxy</name>
+          <value>org.apache.hadoop.hive.metastore.DefaultPartitionExpressionProxy</value>
+      </property>
+      <property>
+          <name>hive.metastore.disallow.incompatible.col.type.changes</name>
+          <value>false</value>
+      </property>
+      <property>
+          <name>javax.jdo.option.ConnectionDriverName</name>
+          <value>org.postgresql.Driver</value>
+      </property>
+      <property>
+          <name>javax.jdo.option.ConnectionURL</name>
+          <value>{{ printf "jdbc:%s://%s:%s/%s" (include "peaka.metastore.connection" . ) (include "peaka.metastore.host" .) (include "peaka.metastore.port" .) .Values.attachedStorage.metastore.dbName }}</value>
+      </property>
+      <property>
+          <name>javax.jdo.option.ConnectionUserName</name>
+          <value>{{ include "peaka.metastore.user" . }}</value>
+      </property>
+      <property>
+          <name>javax.jdo.option.ConnectionPassword</name>
+          <value>{{ include "peaka.metastore.password" . }}</value>
+      </property>
+      <property>
+          <name>fs.s3a.s3.client.factory.impl</name>
+          <value>com.peaka.hms.s3.PeakaS3ClientFactory</value>
+      </property>
+      <property>
+          <name>peaka.s3.secret-store.url</name>
+          <value>http://{{ include "peaka.fullname" . }}-be-secret-store-service.{{ .Release.Namespace }}.svc.cluster.local:80</value>
+      </property>
+    </configuration>
+{{- end }}

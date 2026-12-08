@@ -306,6 +306,7 @@ CUSTOM_ROLES_ENFORCEMENT_SHADOW: {{ .Values.accessControl.customRolesEnforcement
 PROJECT_ACCESS_GUARD_ENABLED: {{ .Values.accessControl.projectAccessGuard.enabled | quote }}
 PROJECT_ACCESS_GUARD_SHADOW: {{ .Values.accessControl.projectAccessGuard.shadow | quote }}
 CUSTOMER_IMPERSONATION_ENABLED: {{ .Values.accessControl.customerImpersonation.enabled | default false | quote }}
+EXTERNAL_STORAGE_HMS_URI: {{ ternary (include "peaka.attachedStorage.metastore.uri" .) "" .Values.attachedStorage.enabled | quote }}
 METADATA_REFRESH_CRON_ENABLED: {{ .Values.metadataRefreshCronEnabled | quote }}
 SEMANTIC_MODEL_ENABLED: {{ .Values.semanticModelEnabled | quote }}
 SEMANTIC_DISCOVERY_ENABLED: {{ .Values.semanticDiscoveryEnabled | quote }}
@@ -547,6 +548,14 @@ false
 
 {{- define "peaka.hive.name" -}}
 {{ include "peaka.fullname" . }}-hive-metastore
+{{- end -}}
+
+{{- define "peaka.attachedStorage.metastore.name" -}}
+{{ include "peaka.fullname" . }}-attached-storage-metastore
+{{- end -}}
+
+{{- define "peaka.attachedStorage.metastore.uri" -}}
+thrift://{{ include "peaka.attachedStorage.metastore.name" . }}.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.attachedStorage.metastore.servicePort }}
 {{- end -}}
 
 {{- define "peaka.hive.port" -}}
