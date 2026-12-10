@@ -320,6 +320,30 @@ Security notes:
 - For air-gapped installs, mirror `cr.fluentbit.io/fluent/fluent-bit` and `o2cr.ai/openobserve/openobserve`
   and set `logging.fluentBit.image` / `logging.openobserve.image` to the mirrored names.
 
+### Secret-store encryption key
+secret-store encrypts the credentials of your data sources with an AES key before it writes them to the database.
+The chart keeps that key in the Secret `<fullname>-secret-store-key` (key `SECRET_STORE_SECRET_KEY`), which only the
+secret-store pod reads; earlier chart versions put it in the env ConfigMap that every workload reads. The value is
+`secretStoreService.secretEncryptionKey` (16, 24 or 32 characters), or set `secretStoreService.existingSecret` to a
+Secret you manage, with the key under `SECRET_STORE_SECRET_KEY`.
+
+The default `secretEncryptionKey` is public: it is in this repository. Set your own for a new install. Never change
+the key of an install that already stores data: every stored value would become unreadable. An upgrade keeps the key
+the install already uses, because it comes from the same values.
+
+### Network policy
+`secretStoreService.networkPolicy.enabled` (default `true`) creates a NetworkPolicy that lets only the services that
+call secret-store (auth, email, search, token and studio-api of this release, in the same namespace) reach its port
+8080. The metrics port 9090 is open to pods of the namespace named in
+`secretStoreService.networkPolicy.metricsNamespace` (default `monitoring`, `""` for none); kubelet probes are not
+affected. The policy only takes effect when the cluster's CNI enforces NetworkPolicy (for example Calico, Cilium,
+GKE Dataplane V2, OpenShift OVN-Kubernetes, EKS with network policy enabled). On a CNI that does not, such as plain
+flannel, the object is stored and has no effect.
+
+Set `enabled: false` if a service of yours must reach secret-store, or if the account that runs Helm may not create
+NetworkPolicies in the namespace (the install or upgrade then fails with `forbidden`). The `admin` role of
+Kubernetes and of OpenShift allows it.
+
 ## Sizing
 
 Every main container sets a memory request, a memory limit and a CPU request (no CPU limits); init containers

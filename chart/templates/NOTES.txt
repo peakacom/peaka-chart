@@ -5,3 +5,16 @@ WARNING: jwt.privateKey and jwt.publicKey are not set, so tokens are signed with
 which is public. Set your own key pair (see values.yaml) and restart studio-api, permission-service,
 collab-sharedb and the OAuth2 server.
 {{- end }}
+{{- if and (not .Values.secretStoreService.existingSecret) (eq (toString .Values.secretStoreService.secretEncryptionKey) (include "peaka.secretStore.defaultKey" .)) }}
+
+WARNING: secretStoreService.secretEncryptionKey is the chart's default, which is public. secret-store encrypts the
+credentials of your data sources with it, so anyone holding a copy of the database can decrypt them. For a new
+install set your own key (16, 24 or 32 characters). An install that already stores data must keep its key until the
+stored values are re-encrypted under a new one.
+{{- end }}
+{{- if .Values.secretStoreService.networkPolicy.enabled }}
+
+NetworkPolicy {{ include "peaka.fullname" . }}-be-secret-store-service lets only auth, email, search, token and studio-api of
+this release reach secret-store (on a CNI that enforces NetworkPolicy). If a service of yours must reach it, or you
+may not create NetworkPolicies in this namespace, set secretStoreService.networkPolicy.enabled=false.
+{{- end }}

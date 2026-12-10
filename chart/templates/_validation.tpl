@@ -89,3 +89,12 @@ stay deployed (e.g. migration staging buckets still living there).
 {{- end -}}
 {{- end -}}
 {{- end }}
+
+{{- define "peaka.validate.secretStore" }}
+{{- if not .Values.secretStoreService.existingSecret -}}
+{{- $key := toString .Values.secretStoreService.secretEncryptionKey -}}
+{{- if not (has (len $key) (list 16 24 32)) -}}
+{{- fail (printf "secretStoreService.secretEncryptionKey must be 16, 24 or 32 characters (it is %d), or set secretStoreService.existingSecret to a Secret that has the key under SECRET_STORE_SECRET_KEY." (len $key)) -}}
+{{- end -}}
+{{- end -}}
+{{- end }}
