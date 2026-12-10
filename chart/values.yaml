@@ -23,6 +23,13 @@ global:
   #         -----END CERTIFICATE-----
   customCACertificates: []
 
+  # Extra JVM options for every Peaka Java workload, appended to JAVA_TOOL_OPTIONS (be-* services, Trino, the
+  # data migrator, hive metastore and Kafka Connect). Every JVM reads JAVA_TOOL_OPTIONS at start, so a value here
+  # reaches all of them without per-service settings. An option the JVM does not recognise stops it from starting.
+  # The Bitnami Kafka broker is a subchart: give it the same option through kafka.extraEnvVars.
+  # Example: extraJavaToolOptions: "-XX:-UseBASE64Intrinsics"
+  extraJavaToolOptions: ""
+
 # Override the name of the chart. Useful to avoid collisions or enforce naming conventions.
 nameOverride: ""
 
@@ -235,7 +242,7 @@ tls:
 dataMigrator:
   image:
     name: be-data-migrator
-    tag: v1.0.10
+    tag: v1.0.18
     imagePullPolicy: IfNotPresent
 
 # peaka uses postgresql to persist some internal data.
@@ -309,6 +316,20 @@ minio:
   enabled: true
   mode: standalone
   replicas: 1
+  # Silo (github.com/pgsty/silo) is a drop-in MinIO fork: same on-disk format
+  # and MINIO_* env vars. Its entrypoint maps the subchart's `minio server`
+  # command to the `silo` binary. quay.io/minio images are no longer pullable.
+  image:
+    repository: docker.io/pgsty/silo
+    tag: RELEASE.2026-12-07T07-00-00Z
+  mcImage:
+    repository: docker.io/pgsty/mc
+    tag: RELEASE.2026-12-07T07-00-00Z
+  # Standalone MinIO runs one pod on a ReadWriteOnce PVC. The subchart's
+  # default RollingUpdate (maxSurge 100%) starts a second pod on the same volume,
+  # which hangs on a multi-attach error or runs two servers on one data dir.
+  deploymentUpdate:
+    type: Recreate
   # Upstream minio chart defaults to requests.memory=16Gi (no limit); that
   # forces scheduling onto a node with 16Gi free and, on clusters with a
   # LimitRange, makes the pod invalid (request > injected default limit) so
@@ -471,6 +492,11 @@ permify:
   image:
     tag: "v1.7.1"
   replicaCount: 1
+  # Permify connects straight to Postgres; the chart no longer ships the pgcat pooler. The URI lives in a
+  # Secret, so a change to it does not restart Permify by itself: this annotation changed with the switch so
+  # that the upgrade that removes pgcat also restarts Permify onto the new URI.
+  podAnnotations:
+    peaka.com/database-connection: direct
   resources:
     requests:
       cpu: 100m
@@ -509,119 +535,6 @@ permify:
         interval: 200h
         window: 200h
         timeout: 5m
-
-pgcat:
-  enabled: true
-  serviceAccount:
-    create: true
-    annotations: {}
-    ## The name of the service account to use.
-    ## If not set and create is true, a name is generated using the fullname template
-    name: ""
-  service:
-    type: ClusterIP
-    port: 6432
-  image:
-    repository: ghcr.io/postgresml/pgcat
-    tag: "v1.2.0"
-  resources:
-    requests:
-      cpu: 50m
-      memory: 64Mi
-    limits:
-      memory: 256Mi
-  configuration:
-    general:
-      ## @param configuration.general.host What IP to run on, 0.0.0.0 means accessible from everywhere.
-      host: "0.0.0.0"
-
-      ## @param configuration.general.port Port to run on, same as PgBouncer used in this example.
-      port: 6432
-
-      ## @param configuration.general.enable_prometheus_exporter Whether to enable prometheus exporter or not.
-      enable_prometheus_exporter: false
-
-      ## @param configuration.general.prometheus_exporter_port Port at which prometheus exporter listens on.
-      prometheus_exporter_port: 9930
-
-      # How long an idle connection with a server is left open (ms).
-      idle_timeout: 65000
-
-      # @param configuration.general.connect_timeout How long to wait before aborting a server connection (ms).
-      connect_timeout: 5000
-
-      # Max connection lifetime before it's closed, even if actively used.
-      server_lifetime: 86400000  # 24 hours
-
-      # Whether to use TLS for server connections or not.
-      server_tls: false
-
-      # How long a client is allowed to be idle while in a transaction (ms).
-      idle_client_in_transaction_timeout: 0  # milliseconds
-
-      # @param configuration.general.healthcheck_timeout How much time to give `SELECT 1` health check query to return with a result (ms).
-      healthcheck_timeout: 1000
-
-      # @param configuration.general.healthcheck_delay How long to keep connection available for immediate re-use, without running a healthcheck query on it
-      healthcheck_delay: 30000
-
-      # @param configuration.general.shutdown_timeout How much time to give clients during shutdown before forcibly killing client connections (ms).
-      shutdown_timeout: 60000
-
-      # @param configuration.general.ban_time For how long to ban a server if it fails a health check (seconds).
-      ban_time: 60    # seconds
-
-      # @param configuration.general.log_client_connections If we should log client connections
-      log_client_connections: false
-
-      # @param configuration.general.log_client_disconnections If we should log client disconnections
-      log_client_disconnections: false
-
-      # TLS
-      # tls_certificate: "server.cert"
-      # tls_private_key: "server.key"
-      tls_certificate: "-"
-      tls_private_key: "-"
-
-      # Credentials to access the virtual administrative database (pgbouncer or pgcat)
-      # Connecting to that database allows running commands like `SHOW POOLS`, `SHOW DATABASES`, etc..
-      admin_username: "postgres"
-      admin_password: "postgres"
-
-      # Query to be sent to servers to obtain the hash used for md5 authentication. The connection will be
-      # established using the database configured in the pool. This parameter is inherited by every pool and
-      # can be redefined in pool configuration.
-      auth_query: null
-
-      # User to be used for connecting to servers to obtain the hash used for md5 authentication by sending
-      # the query specified in auth_query_user. The connection will be established using the database configured
-      # in the pool. This parameter is inherited by every pool and can be redefined in pool configuration.
-      #
-      # @param configuration.general.auth_query_user
-      auth_query_user: null
-
-      # Password to be used for connecting to servers to obtain the hash used for md5 authentication by sending
-      # the query specified in auth_query_user. The connection will be established using the database configured
-      # in the pool. This parameter is inherited by every pool and can be redefined in pool configuration.
-      #
-      # @param configuration.general.auth_query_password
-      auth_query_password: null
-
-      # Number of seconds of connection idleness to wait before sending a keepalive packet to the server.
-      tcp_keepalives_idle: 5
-
-      # Number of unacknowledged keepalive packets allowed before giving up and closing the connection.
-      tcp_keepalives_count: 5
-
-      # Number of seconds between keepalive packets.
-      tcp_keepalives_interval: 5
-    pools:
-      [ {
-        # gets pool name from permify.app.database.name
-        pool_mode: "session",
-        query_parser_enabled: "true",
-        query_parser_read_write_splitting: "true",
-      } ]
 
 # Default values for cp-kafka-connect.
 # Debezium (CDC) Connect: <release>-kafka-connect. Disabled; CDC is retired.
@@ -1397,7 +1310,7 @@ trino:
   image:
     name: trino
     pullPolicy: IfNotPresent
-    tag: v1.0.54
+    tag: v1.0.65
   initContainers: {}
   auth: {}
     # Set username and password
@@ -1637,7 +1550,7 @@ authService:
   replicaCount: 1
   image:
     name: be-auth-service
-    tag: v0.0.21
+    tag: v0.0.23
     imagePullPolicy: IfNotPresent
   resources:
     requests:
@@ -1684,7 +1597,7 @@ cloudGateway:
   replicaCount: 1
   image:
     name: be-cloud-gateway
-    tag: v1.0.22
+    tag: v1.0.27
     imagePullPolicy: IfNotPresent
   resources:
     requests:
@@ -1732,7 +1645,7 @@ collabSharedb:
   replicaCount: 1
   image:
     name: be-collab-sharedb
-    tag: v1.0.1
+    tag: v1.0.4
     imagePullPolicy: IfNotPresent
   resources:
     requests:
@@ -1776,19 +1689,20 @@ dataCache:
   replicaCount: 1
   image:
     name: be-data-cache
-    tag: v1.0.22
+    tag: v1.0.30
     imagePullPolicy: IfNotPresent
   sidecar:
     imageName: be-common-flow-utilities-service
-    imageTag: v0.0.21
+    imageTag: v0.0.24
     imagePullPolicy: IfNotPresent
-    # Node holds ~0.25Gi beyond its 768 MiB heap; cloud peaks at ~1Gi.
+    # Since v0.0.24 the sidecar runs SIDECAR_WORKERS Node processes (default 2), each with its own
+    # 768 MiB heap plus ~0.25Gi beyond it; cloud peaks at ~1Gi per process.
     resources:
       requests:
         cpu: 50m
         memory: 256Mi
       limits:
-        memory: 1536Mi
+        memory: 2560Mi
   resources:
     requests:
       cpu: 100m
@@ -1837,7 +1751,7 @@ dataRest:
   replicaCount: 1
   image:
     name: be-data-rest
-    tag: v1.0.44
+    tag: v1.0.63
     imagePullPolicy: IfNotPresent
   resources:
     requests:
@@ -1877,7 +1791,7 @@ dispatcher:
   replicaCount: 1
   image:
     name: be-dispatcher
-    tag: v1.0.1
+    tag: v1.0.2
     imagePullPolicy: IfNotPresent
   resources:
     requests:
@@ -2025,7 +1939,7 @@ mcpServer:
   replicaCount: 1
   image:
     name: peaka-mcp-server
-    tag: v0.15.4
+    tag: v0.15.8
     imagePullPolicy: IfNotPresent
   resources:
     requests:
@@ -2062,7 +1976,7 @@ metadataService:
   replicaCount: 1
   image:
     name: be-metadata-service
-    tag: v1.0.1
+    tag: v1.0.4
     imagePullPolicy: IfNotPresent
   initContainer:
     image:
@@ -2122,7 +2036,7 @@ monitoringService:
   replicaCount: 1
   image:
     name: be-monitoring-service
-    tag: v1.0.6
+    tag: v1.0.8
     imagePullPolicy: IfNotPresent
   resources:
     requests:
@@ -2171,7 +2085,7 @@ oauth2AuthorizationServer:
   replicaCount: 1
   image:
     name: be-oauth2-authorization-server
-    tag: v1.0.4
+    tag: v1.0.14
     imagePullPolicy: IfNotPresent
   resources:
     requests:
@@ -2218,7 +2132,7 @@ permissionService:
   replicaCount: 1
   image:
     name: be-permission-service
-    tag: v1.0.0
+    tag: v1.0.5
     imagePullPolicy: IfNotPresent
   resources:
     requests:
@@ -2366,7 +2280,7 @@ searchService:
   replicaCount: 1
   image:
     name: be-search-service
-    tag: v1.0.14
+    tag: v1.0.22
     imagePullPolicy: IfNotPresent
   resources:
     requests:
@@ -2417,7 +2331,7 @@ secretStoreService:
   existingSecret: ""
   image:
     name: be-secret-store-service
-    tag: v0.0.20
+    tag: v0.0.23
     imagePullPolicy: IfNotPresent
   resources:
     requests:
@@ -2478,7 +2392,7 @@ studioApi:
   replicaCount: 1
   image:
     name: be-studio-api
-    tag: v1.0.62
+    tag: v1.0.80
     imagePullPolicy: IfNotPresent
   resources:
     requests:
@@ -2527,7 +2441,7 @@ tokenService:
   replicaCount: 1
   image:
     name: be-token-service
-    tag: v1.0.7
+    tag: v1.0.14
     imagePullPolicy: IfNotPresent
   resources:
     requests:
@@ -2610,7 +2524,7 @@ workflowHistory:
   replicaCount: 1
   image:
     name: be-workflow-history
-    tag: v1.0.0
+    tag: v1.0.1
     imagePullPolicy: IfNotPresent
   resources:
     requests:
@@ -2659,7 +2573,7 @@ workflowStarter:
   replicaCount: 1
   image:
     name: be-workflow-starter
-    tag: v1.0.7
+    tag: v1.0.10
     imagePullPolicy: IfNotPresent
   resources:
     requests:
@@ -2693,19 +2607,20 @@ workflowWorkerExpress:
   replicaCount: 1
   image:
     name: be-workflow-worker-express
-    tag: v1.0.7
+    tag: v1.0.10
     imagePullPolicy: IfNotPresent
   sidecar:
     imageName: be-common-flow-utilities-service
-    imageTag: v0.0.21
+    imageTag: v0.0.24
     imagePullPolicy: IfNotPresent
-    # Node holds ~0.25Gi beyond its 768 MiB heap; cloud peaks at ~1Gi.
+    # Since v0.0.24 the sidecar runs SIDECAR_WORKERS Node processes (default 2), each with its own
+    # 768 MiB heap plus ~0.25Gi beyond it; cloud peaks at ~1Gi per process.
     resources:
       requests:
         cpu: 50m
         memory: 256Mi
       limits:
-        memory: 1536Mi
+        memory: 2560Mi
     readinessProbe: {}
   # Cloud measures up to ~1.7Gi off-heap here: 8Gi leaves room for it next to the 70% heap.
   resources:
@@ -2753,7 +2668,7 @@ sqlService:
   replicaCount: 1
   image:
     name: be-sql-service
-    tag: v1.0.0
+    tag: v1.0.2
     imagePullPolicy: IfNotPresent
   resources:
     requests:
@@ -2794,7 +2709,7 @@ studioWeb:
   replicaCount: 1
   image:
     name: fe-studio-app
-    tag: v1.2.23
+    tag: v1.2.36
     imagePullPolicy: IfNotPresent
   resources:
     requests:

@@ -1,0 +1,47 @@
+# Run from the repo root: helm unittest chart
+suite: extra java tool options
+templates:
+  - templates/env-configmap.yaml
+  - templates/hive-metastore/statefulset.yaml
+  - templates/hive-metastore/configmap.yaml
+release:
+  name: peaka
+  namespace: peaka
+set:
+  # The redhat-certified schema requires the registry key; harmless here.
+  peakaContainerRegistryAccessSecret.gcpRegistryAuth.password: test-only
+  # CI runs without the subchart archives (chart/charts); these are the subcharts' own defaults.
+  minio.service.port: 9000
+  kafka.service.ports.client: 9092
+  mongodb.service.ports.mongodb: 27017
+  mongodb.tls.enabled: false
+  permify.app.server.http.port: 3476
+tests:
+  - it: appends the extra options to the shared JAVA_TOOL_OPTIONS
+    template: templates/env-configmap.yaml
+    set:
+      global.extraJavaToolOptions: "-XX:-UseBASE64Intrinsics"
+    asserts:
+      - matchRegex:
+          path: data.JAVA_TOOL_OPTIONS
+          pattern: "(^|\\s)-XX:-UseBASE64Intrinsics$"
+
+  - it: gives the hive metastore its own JAVA_TOOL_OPTIONS
+    template: templates/hive-metastore/statefulset.yaml
+    set:
+      global.extraJavaToolOptions: "-XX:-UseBASE64Intrinsics"
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: JAVA_TOOL_OPTIONS
+            value: "-XX:-UseBASE64Intrinsics"
+
+  - it: adds nothing to the hive metastore by default
+    template: templates/hive-metastore/statefulset.yaml
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          any: true
+          content:
+            name: JAVA_TOOL_OPTIONS
