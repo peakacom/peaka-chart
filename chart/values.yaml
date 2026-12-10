@@ -2319,15 +2319,13 @@ searchService:
 
 secretStoreService:
   replicaCount: 1
-  # Key (16, 24 or 32 characters) that encrypts the values secret-store keeps in its database. Leave empty: the
-  # chart generates a random one at first install and keeps it in the Secret <fullname>-secret-store-key
-  # (kept on helm uninstall). An install that already has a key keeps it unchanged. Changing the key of an
-  # install that stores data makes those values unreadable: they must be re-encrypted first.
-  secretEncryptionKey: ""
-  # Name of an existing Secret with the key under SECRET_STORE_SECRET_KEY; takes precedence over everything else.
-  # Required when the chart is rendered without cluster access (helm template, helm upgrade --dry-run, Argo CD):
-  # the generated key is found again through lookup, so there every render would make a new one and the render
-  # fails unless this or secretEncryptionKey is set.
+  # Key (16, 24 or 32 characters) that encrypts the credentials secret-store keeps in its database. The chart puts it
+  # in the Secret <fullname>-secret-store-key, which only secret-store reads. This default is public (it is in this
+  # repository): set your own for a new install. Never change the key of an install that already stores data: the
+  # stored values would become unreadable until they are re-encrypted under the new key.
+  secretEncryptionKey: "XXjAe6xLfVWTG5Rf"
+  # Name of an existing Secret with the key under SECRET_STORE_SECRET_KEY. When set, the chart creates no Secret and
+  # secretEncryptionKey is not used.
   existingSecret: ""
   image:
     name: be-secret-store-service
@@ -2379,11 +2377,9 @@ secretStoreService:
   # The cluster's CNI must enforce NetworkPolicy (e.g. Calico, Cilium, GKE Dataplane V2, EKS with network policy
   # enabled); on a CNI that does not (e.g. plain flannel) this object is stored and has no effect.
   networkPolicy:
-    # true or false always wins. Left empty (null), the policy is on for a fresh install and stays on for an install
-    # that already has it; an upgrade of an install from before this chart version does not get it (set true to
-    # opt in). Rendered without cluster access (helm template, helm upgrade --dry-run, Argo CD), every render
-    # counts as a fresh install, so it is on: set false if a service of yours must reach secret-store.
-    enabled: null
+    # Set false if a service of yours must reach secret-store, or if you may not create NetworkPolicies in this
+    # namespace (the install or upgrade then fails with "forbidden").
+    enabled: true
     # Namespace whose pods may scrape the metrics port (9090), matched on the label kubernetes.io/metadata.name
     # that Kubernetes sets on every namespace. Set it to the namespace your monitoring runs in, or "" to allow nobody.
     metricsNamespace: monitoring
