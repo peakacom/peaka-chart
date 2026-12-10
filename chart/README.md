@@ -65,6 +65,20 @@ This step is optional as the upgrade will use new CRDs.
 kubectl delete -k https://github.com/traefik/traefik-helm-chart/traefik/crds?ref=v20.8.0
 ```
 
+## Upgrading: pgcat removed
+
+The chart no longer ships pgcat, the connection pooler that sat between Permify and Postgres. Permify keeps its own
+connection pool (`permify.app.database.max_open_connections`) and now connects to Postgres directly. A load test with
+Permify on the development environment measured 1.5 to 3 times the throughput without pgcat, and none of the 500
+errors (`ERROR_CODE_SCAN`) seen through it.
+
+### What the upgrade does
+- `helm upgrade` deletes the `<release>-pgcat` Deployment, Service, Secret and ServiceAccount.
+- Permify restarts once and connects to `postgresql` (or `externalPostgresql`) with the same user and database.
+  Permify is unavailable for a few seconds; upgrade in a quiet period.
+- Postgres sees up to `max_open_connections` (default 20) connections per Permify replica instead of pgcat's pool.
+- Remove `pgcat:` from your own values file; Helm ignores it, but it no longer configures anything.
+
 ## Upgrading: Debezium Connect disabled
 
 Debezium Connect (`kafkaConnect`, the CDC cache engine) is now disabled by default.
@@ -305,7 +319,7 @@ helm upgrade -n peaka [RELEASE_NAME] ./<version>/peaka -f <version>/peaka/values
 
 ### Tainted nodes
 `global.tolerations` does not reach every pod. Also set `temporal.server.tolerations`,
-`temporal.admintools.tolerations` (schema Job), `pgcat.tolerations`, `kafka.controller.tolerations`,
+`temporal.admintools.tolerations` (schema Job), `kafka.controller.tolerations`,
 `mongodb.tolerations`, `redis.master.tolerations`, `minio.tolerations`, `traefik.tolerations` and
 `permify.tolerations`. The in-chart Postgres has no tolerations setting: on tainted-only nodes use
 `externalPostgresql`.

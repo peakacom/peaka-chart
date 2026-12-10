@@ -1,0 +1,22 @@
+# Run from the repo root: helm unittest chart
+suite: permify database
+templates:
+  - templates/permify-postgresql-uri-secret.yaml
+release:
+  name: peaka
+  namespace: peaka
+tests:
+  - it: connects Permify straight to the in-chart Postgres
+    asserts:
+      - matchRegex:
+          path: stringData.uri
+          pattern: ^postgres://[^@]+@peaka-postgres\.peaka\.svc\.cluster\.local:5432/peaka_permify\?
+  - it: connects Permify straight to an external Postgres
+    set:
+      postgresql.enabled: false
+      externalPostgresql.host: db.example.com
+      externalPostgresql.port: 6543
+    asserts:
+      - matchRegex:
+          path: stringData.uri
+          pattern: ^postgres://[^@]+@db\.example\.com:6543/peaka_permify\?

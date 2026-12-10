@@ -1354,17 +1354,6 @@ Define the peaka.permify.fullname template with .Release.Name and "permify"
 {{- end -}}
 
 
-{{/*
-Define the peaka.pgcat.fullname using "peaka.fullname"
-*/}}
-{{- define "peaka.pgcat.fullname" -}}
-{{- printf "%s-pgcat" (include "peaka.fullname" .) -}}
-{{- end -}}
-
-{{- define "peaka.pgcat.port" -}}
-{{- .Values.pgcat.configuration.general.port -}}
-{{- end -}}
-
 {{- define "peaka.dbc.url" -}}
 {{- default .Values.accessUrl.domain .Values.accessUrl.dbcDomain -}}
 {{- end }}

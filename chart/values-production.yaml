@@ -37,10 +37,6 @@ permify:
   resources:
     requests:
       memory: 192Mi
-pgcat:
-  resources:
-    requests:
-      memory: 96Mi
 kafkaConnect:
   resources:
     requests:
