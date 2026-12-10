@@ -51,6 +51,7 @@ spec:
             {{- toYaml . | nindent 12 }}
           {{- end }}
           env:
+            {{- include "peaka.extraJavaToolOptions.env" . | nindent 12 }}
             - name: METASTORE_DB_HOSTNAME
               value: {{ include "peaka.metastore.host" . }}
             - name: METASTORE_DB_PORT
