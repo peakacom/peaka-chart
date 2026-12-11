@@ -493,6 +493,30 @@ secretStoreService.secretEncryptionKey.
 {{- end -}}
 
 {{/*
+Key env of secret-store and its re-encryption Job. SECRET_STORE_SECRET_KEY (legacy) and SECRET_STORE_KEYS (v2 key
+ring) are optional in the Secret, so an existingSecret may hold either or both; the service refuses to start when
+it has nothing to write with.
+*/}}
+{{- define "peaka.secretStore.keyEnv" -}}
+- name: SECRET_STORE_SECRET_KEY
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "peaka.secretStore.keySecretName" . }}
+      key: SECRET_STORE_SECRET_KEY
+      optional: true
+- name: SECRET_STORE_KEYS
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "peaka.secretStore.keySecretName" . }}
+      key: SECRET_STORE_KEYS
+      optional: true
+{{- with .Values.secretStoreService.activeEncryptionKey }}
+- name: SECRET_STORE_ACTIVE_KEY
+  value: {{ . | quote }}
+{{- end }}
+{{- end -}}
+
+{{/*
 The key the chart ships as its default. It is public (it is in this repository), so the install notes warn while
 an install uses it.
 */}}
