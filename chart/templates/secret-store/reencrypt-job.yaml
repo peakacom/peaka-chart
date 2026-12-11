@@ -1,0 +1,49 @@
+{{- if .Values.secretStoreService.reencryptJob.enabled }}
+{{- /*
+One-off: rewrites every value in studio.secret with secretStoreService.activeEncryptionKey (or, with dryRun, only
+decrypts and counts them), then exits 0, or 1 when a row failed. Same image and key env as the service; the
+connection-providers file is not mounted, so the job does not rewrite secret.code2 at startup. A new name per
+revision lets a later upgrade run it again; disable it once it has run.
+*/}}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "peaka.fullname" . }}-secret-store-reencrypt-{{ .Release.Revision }}
+  labels:
+    app.kubernetes.io/name: {{ include "peaka.fullname" . }}-secret-store-reencrypt
+    {{- include "peaka.labels" . | nindent 4 }}
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 604800
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ include "peaka.fullname" . }}-secret-store-reencrypt
+        {{- include "peaka.labels" . | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      imagePullSecrets:
+        {{- if .Values.peakaContainerRegistryAccessSecret }}
+        - name: {{ .Values.peakaContainerRegistryAccessSecret.name }}
+        {{- end }}
+        {{- range $_, $secret := .Values.imagePullSecrets }}
+        - name: {{ $secret }}
+        {{- end }}
+      containers:
+        - name: secret-store-reencrypt
+          image: {{ default (include "peaka.image.registry" .) .Values.secretStoreService.image.registry }}/{{ .Values.secretStoreService.image.name }}:{{ .Values.secretStoreService.image.tag }}
+          imagePullPolicy: {{ default "IfNotPresent" .Values.secretStoreService.image.imagePullPolicy }}
+          envFrom:
+            - configMapRef:
+                name: {{ include "peaka.fullname" . }}-env-config
+          env:
+            {{- include "peaka.secretStore.keyEnv" . | nindent 12 }}
+            - name: {{ ternary "SECRET_STORE_REENCRYPT_DRY_RUN" "SECRET_STORE_REENCRYPT" .Values.secretStoreService.reencryptJob.dryRun }}
+              value: "true"
+          {{- with .Values.secretStoreService.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+      {{- include "peaka.common.nodeSelector" ( dict "nodeSelector" .Values.secretStoreService.nodeSelector "global" $.Values.global) | nindent 6 }}
+      {{- include "peaka.common.tolerations" ( dict "tolerations" .Values.secretStoreService.tolerations "global" $.Values.global) | nindent 6 }}
+{{- end }}

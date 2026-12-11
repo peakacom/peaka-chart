@@ -91,10 +91,33 @@ stay deployed (e.g. migration staging buckets still living there).
 {{- end }}
 
 {{- define "peaka.validate.secretStore" }}
+{{- $active := toString .Values.secretStoreService.activeEncryptionKey -}}
 {{- if not .Values.secretStoreService.existingSecret -}}
+{{- $ids := list -}}
+{{- range $entry := splitList "," (toString .Values.secretStoreService.encryptionKeys) -}}
+{{- $entry = trim $entry -}}
+{{- if $entry -}}
+{{- $parts := splitn ":" 2 $entry -}}
+{{- if not (regexMatch "^[A-Za-z0-9_-]{1,32}$" $parts._0) -}}
+{{- fail "secretStoreService.encryptionKeys must be comma-separated id:base64 pairs; an id is 1-32 letters, digits, '_' or '-'." -}}
+{{- end -}}
+{{- if has $parts._0 $ids -}}
+{{- fail (printf "secretStoreService.encryptionKeys has the id %s twice." $parts._0) -}}
+{{- end -}}
+{{- if ne (len (b64dec (trim (default "" $parts._1)))) 32 -}}
+{{- fail (printf "secretStoreService.encryptionKeys: key %s must be base64 of exactly 32 bytes (openssl rand -base64 32)." $parts._0) -}}
+{{- end -}}
+{{- $ids = append $ids $parts._0 -}}
+{{- end -}}
+{{- end -}}
+{{- if and $active (not (has $active $ids)) -}}
+{{- fail (printf "secretStoreService.activeEncryptionKey %s is not an id in secretStoreService.encryptionKeys." $active) -}}
+{{- end -}}
 {{- $key := toString .Values.secretStoreService.secretEncryptionKey -}}
-{{- if not (has (len $key) (list 16 24 32)) -}}
-{{- fail (printf "secretStoreService.secretEncryptionKey must be 16, 24 or 32 characters (it is %d), or set secretStoreService.existingSecret to a Secret that has the key under SECRET_STORE_SECRET_KEY." (len $key)) -}}
+{{- if and $active (eq (len $key) 0) -}}
+{{- /* legacy key dropped after the re-encryption job: v2 keys alone are enough */ -}}
+{{- else if not (has (len $key) (list 16 24 32)) -}}
+{{- fail (printf "secretStoreService.secretEncryptionKey must be 16, 24 or 32 characters (it is %d), or empty once activeEncryptionKey is set, or set secretStoreService.existingSecret to a Secret that has the key under SECRET_STORE_SECRET_KEY." (len $key)) -}}
 {{- end -}}
 {{- end -}}
 {{- end }}

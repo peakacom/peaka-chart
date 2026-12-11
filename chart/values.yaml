@@ -2398,6 +2398,20 @@ secretStoreService:
   # Name of an existing Secret with the key under SECRET_STORE_SECRET_KEY. When set, the chart creates no Secret and
   # secretEncryptionKey is not used.
   existingSecret: ""
+  # AES-256-GCM keys (secret-store image with key ring support). Comma-separated id:base64 pairs, each base64 of 32
+  # random bytes, e.g. "k1:$(openssl rand -base64 32)". Rendered into the same Secret as SECRET_STORE_KEYS; with
+  # existingSecret, put SECRET_STORE_KEYS in that Secret instead. Keys only make stored values readable: values are
+  # written with a v2 key only once activeEncryptionKey names it.
+  encryptionKeys: ""
+  # Id from encryptionKeys that new values are written with. Empty: new values keep the legacy format and key.
+  # Rotation: add the new key next to the old one, make it active, run reencryptJob, then drop the old key once no
+  # row and no backup you may restore needs it. secretEncryptionKey may be emptied after the same job has run.
+  activeEncryptionKey: ""
+  # One-off Job that rewrites every stored value with the active key (or, with dryRun, only checks and counts them).
+  # It gets a new name on every helm upgrade, so leave it disabled after use.
+  reencryptJob:
+    enabled: false
+    dryRun: true
   image:
     name: be-secret-store-service
     tag: v0.0.23
