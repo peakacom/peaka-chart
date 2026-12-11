@@ -331,6 +331,21 @@ The default `secretEncryptionKey` is public: it is in this repository. Set your 
 the key of an install that already stores data: every stored value would become unreadable. An upgrade keeps the key
 the install already uses, because it comes from the same values.
 
+#### Moving to AES-256-GCM and rotating the key
+secret-store images with key ring support also read and write AES-256-GCM values, under keys you can rotate:
+
+1. Add a key and deploy; nothing is rewritten yet, new values still use the legacy key:
+   `secretStoreService.encryptionKeys: "k1:<openssl rand -base64 32>"`. With `existingSecret`, add
+   `SECRET_STORE_KEYS` to that Secret instead.
+2. Back up the database, then check that every stored value decrypts: `secretStoreService.reencryptJob.enabled: true`
+   (dry run by default). The Job exits 1 and logs the failing keys if any value does not.
+3. Write with the new key: `secretStoreService.activeEncryptionKey: k1`.
+4. Rewrite the stored values: `reencryptJob.enabled: true` with `reencryptJob.dryRun: false`. Then disable the Job.
+5. Once no value and no backup you may restore needs it, drop the old key: empty `secretEncryptionKey`, or later
+   remove `k1` from `encryptionKeys` after rotating to `k2` the same way (add `k2`, make it active, run the Job).
+
+Never remove a key while a stored value or a backup you may restore still uses it: those values become unreadable.
+
 ### Network policy
 `secretStoreService.networkPolicy.enabled` (default `true`) creates a NetworkPolicy that lets only the services that
 call secret-store (auth, email, search, token and studio-api of this release, in the same namespace) reach its port
