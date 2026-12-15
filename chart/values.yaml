@@ -2371,6 +2371,11 @@ searchService:
   nodeSelector: {}
   affinity: {}
   bullDashboardEnabled: false
+  # Escape hatch: the search service stops checking TLS certificates on its outbound HTTPS calls (LLM providers,
+  # other services) and on its PostgreSQL connections (externalPostgresql.tls); the connections stay encrypted.
+  # Leave it false and add the private CA to global.customCACertificates instead. Needs a be-search-service image
+  # that reads ALLOW_INSECURE_TLS; older images ignore it.
+  allowInsecureTls: false
   # Liveness is dependency-free; readiness gates on the backing store.
   # Startup gate: give the app time to come up before liveness/readiness
   # begin; hits the same dependency-free endpoint as liveness.
