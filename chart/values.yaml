@@ -252,7 +252,7 @@ postgresql:
   image:
     registry:
     name: peaka-postgres
-    tag: 16.1-bullseye
+    tag: 16.16-bookworm
   service:
     port: 5432
   persistence:
@@ -269,6 +269,15 @@ postgresql:
     database: peaka_db
   bigtable:
     database: peaka_bigtable
+  # A post-install/post-upgrade hook that updates the collation version Postgres recorded for each database when
+  # a new image brings a new glibc. Without it, CREATE DATABASE from template1 fails after the base OS change and
+  # the Temporal schema job breaks. It only acts on the glibc changes listed here, whose sort order was compared
+  # and found the same (so no REINDEX is needed); any other mismatch fails the hook and changes nothing.
+  # 2.31->2.36: peaka-postgres 16.1-bullseye -> 16.16-bookworm, en_US.UTF-8, 697,143 test strings sorted the same.
+  collationRefresh:
+    enabled: true
+    allowedChanges:
+      - "2.31->2.36"
   resources:
     requests:
       cpu: 250m
@@ -318,7 +327,7 @@ hiveMetastore:
   image:
     registry:
     name: hive-metastore
-    tag: v1.0.5
+    tag: v1.0.6-rc.1
     pullPolicy: IfNotPresent
   # Heap in MB; change it together with resources.limits.memory (keep it <= 80% of the limit).
   hadoopHeapSize: 1536
@@ -712,7 +721,7 @@ monitoringKafkaConnect:
   ## "image" may be a plain name (resolved against imageRegistry / the global
   ## default registry) or a full registry-qualified reference, used as-is.
   image: be-peaka-kafka-connector
-  imageTag: v1.0.4
+  imageTag: v1.0.6
 
   ## Specify a imagePullPolicy
   ## ref: http://kubernetes.io/docs/user-guide/images/#pre-pulling-images
