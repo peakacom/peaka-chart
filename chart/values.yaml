@@ -2803,7 +2803,8 @@ releaseState:
     name: be-release-state
     # v1.0.6: static Go binary exec'd via /bin/sh (SELinux-hardened clusters)
     # + ubi-minimal base for the redhat variant; plain variant unchanged.
-    tag: v1.0.6
+    # v1.0.7: Go 1.27.5 and patched Go dependencies (security).
+    tag: v1.0.7
     imagePullPolicy: IfNotPresent
   serviceAccount:
     create: true
