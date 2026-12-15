@@ -327,7 +327,7 @@ hiveMetastore:
   image:
     registry:
     name: hive-metastore
-    tag: v1.0.6-rc.1
+    tag: v1.0.6-rc.2
     pullPolicy: IfNotPresent
   # Heap in MB; change it together with resources.limits.memory (keep it <= 80% of the limit).
   hadoopHeapSize: 1536
