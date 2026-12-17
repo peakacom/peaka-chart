@@ -147,8 +147,6 @@ EXPORT_DOWNLOAD_PROXY_ENABLED: {{ .Values.exportDownloadProxy.enabled | default 
 SECRET_STORAGE_SERVICE: http://{{ include "peaka.fullname" . }}-be-secret-store-service.{{ .Release.Namespace }}.svc.cluster.local:80
 
 AUTH_SERVICE_EXTERNAL_ADDRESS: {{ include "peaka.routes.baseServiceUrl" . }}/auth
-FETCH_METADATA_URL: {{ include "peaka.routes.baseServiceUrl" . }}/runtimeapi
-REACT_APP_FETCH_METADATA_URL: {{ include "peaka.routes.baseServiceUrl" . }}/runtimeapi
 DISPATCHER_HOST_NAME: {{ include "peaka.routes.baseServiceUrlNoScheme" . }}/dispatcher
 API_HOST_NAME_PATTERN: "{{ include "peaka.routes.baseUrlNoScheme" . }}/{{ include "peaka.routes.apiPath" . }}/.*"
 STUDIO_HOST: {{ include "peaka.routes.baseUrl" . }}

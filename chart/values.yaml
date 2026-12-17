@@ -2258,55 +2258,6 @@ permissionService:
     successThreshold: 1
     timeoutSeconds: 5
 
-runtimeApi:
-  replicaCount: 1
-  image:
-    name: be-runtime-api
-    tag: v0.0.20
-    imagePullPolicy: IfNotPresent
-  resources:
-    requests:
-      cpu: 50m
-      memory: 256Mi
-    limits:
-      memory: 1Gi
-  nodeSelector: {}
-  affinity: {}
-  # Readiness gates on these health contributors (see other services for notes).
-  readinessHealthGroup: "readinessState,r2dbc"
-  # Liveness hits the dependency-free availability probe so a dependency outage
-  # (db/redis/etc.) takes the pod out of traffic via readiness, not a restart.
-  # Startup gate: give the app time to come up before liveness/readiness
-  # begin; hits the same dependency-free endpoint as liveness.
-  startupProbe:
-    httpGet:
-      path: /actuator/health/liveness
-      port: 9090
-      scheme: HTTP
-    periodSeconds: 5
-    failureThreshold: 36
-    timeoutSeconds: 3
-  livenessProbe:
-    failureThreshold: 3
-    httpGet:
-      path: /actuator/health/liveness
-      port: 9090
-      scheme: HTTP
-    initialDelaySeconds: 60
-    periodSeconds: 20
-    successThreshold: 1
-    timeoutSeconds: 5
-  readinessProbe:
-    failureThreshold: 3
-    httpGet:
-      path: /actuator/health/readiness
-      port: 9090
-      scheme: HTTP
-    initialDelaySeconds: 60
-    periodSeconds: 5
-    successThreshold: 1
-    timeoutSeconds: 5
-
 scheduledFlowRunner:
   replicaCount: 1
   image:

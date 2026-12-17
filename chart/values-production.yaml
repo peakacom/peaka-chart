@@ -114,10 +114,6 @@ permissionService:
   resources:
     requests:
       memory: 384Mi
-runtimeApi:
-  resources:
-    requests:
-      memory: 384Mi
 scheduledFlowRunner:
   resources:
     requests:
