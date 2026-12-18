@@ -29,6 +29,10 @@ spec:
         {{- range $_, $secret := .Values.imagePullSecrets }}
         - name: {{ $secret }}
         {{- end }}
+      {{- if eq (include "peaka.customCA.enabled" .) "true" }}
+      initContainers:
+        {{- include "peaka.customCA.initContainer.java" (dict "image" (printf "%s/%s:%s" (default (include "peaka.image.registry" .) .Values.secretStoreService.image.registry) .Values.secretStoreService.image.name .Values.secretStoreService.image.tag)) | nindent 8 }}
+      {{- end }}
       containers:
         - name: secret-store-reencrypt
           image: {{ default (include "peaka.image.registry" .) .Values.secretStoreService.image.registry }}/{{ .Values.secretStoreService.image.name }}:{{ .Values.secretStoreService.image.tag }}
@@ -43,6 +47,19 @@ spec:
           {{- with .Values.secretStoreService.resources }}
           resources:
             {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- /* env-config points JAVA_TOOL_OPTIONS at /truststore/cacerts when custom CAs are set */}}
+          {{- if eq (include "peaka.customCA.enabled" .) "true" }}
+          volumeMounts:
+            - name: custom-ca-truststore
+              mountPath: /truststore
+              readOnly: true
+      volumes:
+        - name: custom-ca-certs
+          configMap:
+            name: {{ include "peaka.fullname" . }}-custom-ca-certs
+        - name: custom-ca-truststore
+          emptyDir: {}
           {{- end }}
       {{- include "peaka.common.nodeSelector" ( dict "nodeSelector" .Values.secretStoreService.nodeSelector "global" $.Values.global) | nindent 6 }}
       {{- include "peaka.common.tolerations" ( dict "tolerations" .Values.secretStoreService.tolerations "global" $.Values.global) | nindent 6 }}

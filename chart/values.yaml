@@ -2379,7 +2379,7 @@ secretStoreService:
     dryRun: true
   image:
     name: be-secret-store-service
-    tag: v0.0.23
+    tag: v0.0.24
     imagePullPolicy: IfNotPresent
   resources:
     requests:
