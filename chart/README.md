@@ -335,8 +335,10 @@ the install already uses, because it comes from the same values.
 secret-store images with key ring support also read and write AES-256-GCM values, under keys you can rotate:
 
 1. Add a key and deploy; nothing is rewritten yet, new values still use the legacy key:
-   `secretStoreService.encryptionKeys: "k1:<openssl rand -base64 32>"`. With `existingSecret`, add
-   `SECRET_STORE_KEYS` to that Secret instead.
+   `secretStoreService.encryptionKeys: "k1:<openssl rand -base64 32>"`. The upgrade restarts secret-store so it can
+   read the key. With `existingSecret`, add `SECRET_STORE_KEYS` to that Secret instead and restart secret-store
+   yourself (`kubectl rollout restart`); wait for the rollout before step 3, or the pods that have not reloaded
+   cannot read what the others write.
 2. Back up the database, then check that every stored value decrypts: `secretStoreService.reencryptJob.enabled: true`
    (dry run by default). The Job exits 1 and logs the failing keys if any value does not.
 3. Write with the new key: `secretStoreService.activeEncryptionKey: k1`.

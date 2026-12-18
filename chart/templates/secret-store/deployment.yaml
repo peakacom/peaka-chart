@@ -18,6 +18,10 @@ spec:
         {{- include "peaka.labels" . | nindent 8 }}
       annotations:
         checksum/config: {{ include (print $.Template.BasePath "/env-configmap.yaml") . | sha256sum }}
+        {{- /* restart on a key change: a key added for rotation step 1 must be loaded before step 2 activates it */}}
+        {{- if not .Values.secretStoreService.existingSecret }}
+        checksum/secret-store-key: {{ include (print $.Template.BasePath "/secret-store/key-secret.yaml") . | sha256sum }}
+        {{- end }}
     spec:
       imagePullSecrets:
         {{- if .Values.peakaContainerRegistryAccessSecret }}
