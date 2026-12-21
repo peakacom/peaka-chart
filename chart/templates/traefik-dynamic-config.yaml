@@ -162,7 +162,8 @@ data:
           service: fe-studio-app
         dbc:
           entryPoints: ["dbc"]
-          rule: "PathPrefix(`/`)"
+          # Only the Trino client protocol is served on the driver port.
+          rule: "PathPrefix(`/v1/statement`) || PathPrefix(`/v1/info`)"
           priority: 1000
           middlewares: ["trino-extra-credential"]
           service: be-data-rest
