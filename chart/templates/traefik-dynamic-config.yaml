@@ -121,6 +121,12 @@ data:
           priority: 100
           service: be-search-service
         {{- end }}
+        studio-internal-denied:
+          entryPoints: ["{{ $ep }}"]
+          rule: "PathPrefix(`/{{ $svcPath }}/studioapi/api/internal`)"
+          priority: 1000
+          middlewares: ["block-studio-internal"]
+          service: be-studio-api
         studio-api:
           entryPoints: ["{{ $ep }}"]
           rule: "PathPrefix(`/{{ $svcPath }}/studioapi/api`)"
@@ -179,6 +185,9 @@ data:
         {{- end }}
 
       middlewares:
+        block-studio-internal:
+          replacePath:
+            path: /forbidden
         # Shared path-strip middlewares (identical regexes were deduplicated
         # from the former per-route Middleware objects).
         strip-studioapi:
