@@ -114,15 +114,19 @@ rootUser:
   email: root@onpremise.com
   password: s3cr3t
 
-# RSA key pair (PEM text) that studio-api, permission-service, collab-sharedb and the OAuth2 server use to
-# sign and verify JWTs. Set both for every installation, e.g. from
+# RSA key pair that studio-api, permission-service, collab-sharedb and the OAuth2 server use to sign and
+# verify JWTs. Required: the chart refuses to render without it. Create it for each installation with
 #   openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out private.pem
 #   openssl pkey -in private.pem -pubout -out public.pem
-# When they are empty the chart falls back to a built-in key that is public in this repository, so anyone
-# could sign a token for any user. After changing the key, restart those four services; existing sessions end.
+# and pass it with --set-file jwt.privateKey=private.pem --set-file jwt.publicKey=public.pem, or put both
+# files in a Secret of your own (keys privatekey.pem and publickey.pem) and name it in existingSecret.
+# privateKey must be unencrypted PKCS#8 (BEGIN PRIVATE KEY), publicKey a BEGIN PUBLIC KEY PEM.
+# A new key pair ends every session. Pods restart by themselves when the values change; after changing an
+# existingSecret, restart those four services yourself.
 jwt:
   privateKey: ""
   publicKey: ""
+  existingSecret: ""
 
 # additional predefined users to sign in to Peaka studio.
 # every entry is added to the root user's default organization with the given role.
