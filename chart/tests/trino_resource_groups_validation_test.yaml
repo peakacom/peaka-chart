@@ -2,6 +2,8 @@ suite: trino resource groups validation
 templates:
   - templates/validate.yaml
 set:
+  # validate.yaml also checks the secret-store key
+  secretStoreService.existingSecret: my-key
   trino.resourceGroups.enabled: true
 tests:
   - it: accepts the default limits
