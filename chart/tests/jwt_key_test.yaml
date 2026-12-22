@@ -2,6 +2,8 @@
 suite: jwt key pair
 templates:
   - templates/jwt-rsa-secret.yaml
+  - templates/permission/deployment.yaml
+  - templates/env-configmap.yaml
 release:
   name: peaka
   namespace: peaka
@@ -9,7 +11,8 @@ set:
   # redhat-certified's values.schema.json requires the registry key.
   peakaContainerRegistryAccessSecret.gcpRegistryAuth.password: test-only
 tests:
-  - it: signs with the configured key pair when both are set
+  - it: signs with the configured key pair
+    template: templates/jwt-rsa-secret.yaml
     set:
       jwt.privateKey: "-----BEGIN PRIVATE KEY-----\ntest-private\n-----END PRIVATE KEY-----\n"
       jwt.publicKey: "-----BEGIN PUBLIC KEY-----\ntest-public\n-----END PUBLIC KEY-----\n"
@@ -22,8 +25,50 @@ tests:
           path: data["publickey.pem"]
           value: "-----BEGIN PUBLIC KEY-----\ntest-public\n-----END PUBLIC KEY-----\n"
           decodeBase64: true
-  - it: keeps the built-in key when nothing is set
+  - it: refuses to render without a key pair
+    template: templates/jwt-rsa-secret.yaml
     asserts:
-      - matchRegex:
-          path: data["privatekey.pem"]
-          pattern: ^LS0tLS1CRUdJTiBQUklWQVRFIEtFWS0tLS0t
+      - failedTemplate:
+          errorPattern: jwt.privateKey and jwt.publicKey must be set
+  - it: refuses a PKCS#1 private key, which the services cannot read
+    template: templates/jwt-rsa-secret.yaml
+    set:
+      jwt.privateKey: "-----BEGIN RSA PRIVATE KEY-----\ntest-private\n-----END RSA PRIVATE KEY-----\n"
+      jwt.publicKey: "-----BEGIN PUBLIC KEY-----\ntest-public\n-----END PUBLIC KEY-----\n"
+    asserts:
+      - failedTemplate:
+          errorPattern: must be an unencrypted PKCS#8 PEM
+  - it: renders no Secret with an existingSecret
+    template: templates/jwt-rsa-secret.yaml
+    set:
+      jwt.existingSecret: my-jwt
+    asserts:
+      - hasDocuments:
+          count: 0
+  - it: mounts the existingSecret and leaves the restart to whoever changes it
+    template: templates/permission/deployment.yaml
+    set:
+      jwt.existingSecret: my-jwt
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: jwt-rsa-secret
+            secret:
+              secretName: my-jwt
+      - notExists:
+          path: spec.template.metadata.annotations["checksum/jwt"]
+  - it: restarts the services when the key pair from values changes
+    template: templates/permission/deployment.yaml
+    set:
+      jwt.privateKey: "-----BEGIN PRIVATE KEY-----\ntest-private\n-----END PRIVATE KEY-----\n"
+      jwt.publicKey: "-----BEGIN PUBLIC KEY-----\ntest-public\n-----END PUBLIC KEY-----\n"
+    asserts:
+      - exists:
+          path: spec.template.metadata.annotations["checksum/jwt"]
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: jwt-rsa-secret
+            secret:
+              secretName: peaka-jwt-rsa-secret
