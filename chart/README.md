@@ -65,6 +65,111 @@ This step is optional as the upgrade will use new CRDs.
 kubectl delete -k https://github.com/traefik/traefik-helm-chart/traefik/crds?ref=v20.8.0
 ```
 
+## Upgrading from 1.1.0-beta.35
+
+What an existing install has to check before it moves to a chart version after `1.1.0-beta.35`. Coming from an older
+version, read the other "Upgrading" sections below as well. `<fullname>` is the release name if it contains `peaka`,
+otherwise `<release>-peaka`.
+
+| Change | Who must act |
+|---|---|
+| [JWT key pair is required](#1-jwt-key-pair) | Installs that never set `jwt.privateKey` and `jwt.publicKey` |
+| [Secret-store key has no default](#2-secret-store-key) | Installs that never set a key **and** deploy with `helm template` or Argo CD |
+| [MinIO becomes Silo](#3-backups) | Everyone with the bundled object store: take a snapshot first |
+| [New images](#4-images-permissions-and-memory) | Installs that mirror images to their own registry |
+| [be-runtime-api and pgcat are gone](#6-remove-what-the-chart-no-longer-has) | Callers of `/service/runtimeapi`; installs that deploy with `kubectl apply` |
+| [Fewer public paths](#5-public-paths) | Anything outside the cluster that calls the paths listed there |
+
+### Before upgrading
+
+#### 1. JWT key pair
+The chart no longer has a built-in key pair and does not render without one. If you already set your own, keep it and
+skip this step. Otherwise create one for this installation and store it like any other secret:
+```shell
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out private.pem
+openssl pkey -in private.pem -pubout -out public.pem
+kubectl create secret generic -n peaka peaka-jwt \
+  --from-file=privatekey.pem=private.pem --from-file=publickey.pem=public.pem
+```
+```yaml
+jwt:
+  existingSecret: peaka-jwt
+```
+You can set `jwt.privateKey` and `jwt.publicKey` in values instead. Keep the line breaks of the PEM files: the chart
+accepts a key that was flattened to one line, but the services cannot read it.
+
+A new key pair signs every user out of Studio once. MCP clients connected through OAuth may have to connect again. API
+keys are not affected. Use the same key pair in every later upgrade.
+
+#### 2. Secret-store key
+This key encrypts the stored credentials of your data sources. **Do not create a new one for an existing install**: the
+stored credentials would become unreadable.
+
+| | You set `secretStoreService.secretEncryptionKey` | You never set it |
+|---|---|---|
+| `helm upgrade` | Keep it in your values | Nothing to do, the chart keeps the current key |
+| `helm template`, Argo CD | Keep it in your values | Set `secretStoreService.useFormerDefaultKey: true` |
+
+If you never set it, the install uses a public key. After the upgrade, move to a key of your own: see
+[Moving to AES-256-GCM and rotating the key](#moving-to-aes-256-gcm-and-rotating-the-key).
+
+#### 3. Backups
+- Back up Postgres. The upgrade migrates the databases, and `helm rollback` does not undo that.
+- Snapshot the object store volume. The move from MinIO to Silo is forward-only: follow
+  [Upgrading: MinIO to Silo](#upgrading-minio-to-silo).
+
+#### 4. Images, permissions and memory
+- Most image tags changed and `silo` is a new image. If you mirror images, list what the new version needs with your own
+  values, and set `minio.image.repository` and `minio.mcImage.repository`:
+  ```shell
+  helm template <release> peaka/peaka --version <CHART_VERSION> -n peaka -f values.yaml \
+    | grep -oE 'image: *"?[^" ]+' | sed -E 's/image: *"?//' | sort -u
+  ```
+- `minio.imagePullSecrets` must name the same Secret as `peakaContainerRegistryAccessSecret.name`.
+- The chart creates a NetworkPolicy for secret-store. The account that deploys must be allowed to create one, or set
+  `secretStoreService.networkPolicy.enabled: false`. If a workload of yours calls secret-store directly, see
+  [Network policy](#network-policy).
+- The memory limit of the flow-utilities sidecar in be-data-cache and be-workflow-worker-express goes from 1536Mi to
+  2560Mi. Check a ResourceQuota or LimitRange against it.
+- The bundled Postgres goes from 16.1 to 16.16 on a new base OS. A post-upgrade Job,
+  `<release>-postgres-collation-refresh`, updates the recorded collation version. With an external Postgres nothing changes.
+
+#### 5. Public paths
+These no longer answer from outside the cluster:
+- `/service/studioapi/api/internal/...` returns 403. It is for calls between Peaka's own services.
+- `/service/runtimeapi/...`: be-runtime-api was removed.
+- On the JDBC port, everything except `/v1/statement` and `/v1/info`. The Trino JDBC driver uses only these two.
+
+### Upgrading
+Pass your complete values file. Do not use `--reuse-values`: it keeps the old image versions.
+```shell
+helm repo update
+helm upgrade -n peaka <release> peaka/peaka --version <CHART_VERSION> -f values.yaml
+```
+Nearly every service restarts, and Studio, queries and the object store are unavailable for a short time. Upgrade in a
+quiet period. When a key is missing or does not match the one in use, the command stops before it changes anything.
+
+### After upgrading
+
+#### 6. Remove what the chart no longer has
+`helm upgrade` deletes these objects by itself. `kubectl apply` does not, so after `helm template | kubectl apply` they
+keep running. Delete them:
+```shell
+kubectl delete -n peaka --ignore-not-found \
+  deployment/<fullname>-be-runtime-api service/<fullname>-be-runtime-api \
+  ingressroute.traefik.io/<fullname>-be-runtime-api-routes \
+  middleware.traefik.io/<fullname>-be-runtime-api-replace-path-middleware \
+  deployment/<fullname>-pgcat service/<fullname>-pgcat secret/<fullname>-pgcat serviceaccount/<fullname>-pgcat
+```
+Also remove `pgcat:` and `runtimeApi:` from your values file.
+
+#### 7. Check the install
+- All pods are ready: `kubectl get pods -n peaka`.
+- secret-store can read what it stored. It starts even with a wrong key, so check it: open an existing connection in
+  Studio and run a query on it.
+- A JDBC client can connect and run a query.
+- If the upgrade reported a failed hook, read `kubectl logs -n peaka job/<release>-postgres-collation-refresh`.
+
 ## Upgrading: pgcat removed
 
 The chart no longer ships pgcat, the connection pooler that sat between Permify and Postgres. Permify keeps its own
