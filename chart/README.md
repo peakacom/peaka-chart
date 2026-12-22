@@ -327,9 +327,32 @@ secret-store pod reads; earlier chart versions put it in the env ConfigMap that 
 `secretStoreService.secretEncryptionKey` (16, 24 or 32 characters), or set `secretStoreService.existingSecret` to a
 Secret you manage, with the key under `SECRET_STORE_SECRET_KEY`.
 
-The default `secretEncryptionKey` is public: it is in this repository. Set your own for a new install. Never change
-the key of an install that already stores data: every stored value would become unreadable. An upgrade keeps the key
-the install already uses, because it comes from the same values.
+The chart has no default key: rendering fails until one of these is set.
+
+- `secretStoreService.existingSecret`, a Secret you manage with `SECRET_STORE_SECRET_KEY` and/or `SECRET_STORE_KEYS`.
+- `secretStoreService.secretEncryptionKey` (16, 24 or 32 characters).
+- `secretStoreService.encryptionKeys` with `secretStoreService.activeEncryptionKey`, which a new install can use on its
+  own: `encryptionKeys: "k1:<openssl rand -base64 32>"`, `activeEncryptionKey: k1`.
+
+Never change the key of an install that already stores data: every stored value would become unreadable.
+
+#### Upgrading from a chart version with a default key
+If your values never set `secretEncryptionKey` or `existingSecret`, the install uses the key earlier chart versions
+set by default, and the upgrade stops with "secretStoreService needs an encryption key". **Do not create a new key.**
+Keep the one the install uses: copy the running Secret under a name of your own, then point the chart at it. Nothing
+is printed on the way:
+
+```bash
+kubectl -n <namespace> get secret <fullname>-secret-store-key -o json \
+  | jq '{apiVersion, kind, type, data, metadata: {name: "<fullname>-secret-store-key-own"}}' \
+  | kubectl -n <namespace> apply -f -
+helm upgrade <release> <chart> --reuse-values \
+  --set secretStoreService.existingSecret=<fullname>-secret-store-key-own
+```
+
+The chart then creates no key Secret of its own, and secret-store and its re-encryption Job read the copied one. A
+Secret named by `existingSecret` is not tracked by the chart: after you change it, restart secret-store yourself
+(`kubectl rollout restart`). Then move the stored values to a key of your own with the steps below.
 
 #### Moving to AES-256-GCM and rotating the key
 secret-store images with key ring support also read and write AES-256-GCM values, under keys you can rotate:

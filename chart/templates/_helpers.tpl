@@ -515,11 +515,11 @@ it has nothing to write with.
 {{- end -}}
 
 {{/*
-The key the chart ships as its default. It is public (it is in this repository), so the install notes warn while
-an install uses it.
+sha256 of the key earlier chart versions set by default, so the install notes can suggest moving off it while an
+install still uses it.
 */}}
-{{- define "peaka.secretStore.defaultKey" -}}
-XXjAe6xLfVWTG5Rf
+{{- define "peaka.secretStore.formerDefaultKeySha256" -}}
+056cffacc2495168855f789e9a7e5d9761438ba6557df5234cae8857f3b62e10
 {{- end -}}
 
 {{- define "peaka.postgresql.fullname" -}}

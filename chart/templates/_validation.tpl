@@ -117,6 +117,9 @@ stay deployed (e.g. migration staging buckets still living there).
 {{- if and $active (eq (len $key) 0) -}}
 {{- /* legacy key dropped after the re-encryption job: v2 keys alone are enough */ -}}
 {{- else if not (has (len $key) (list 16 24 32)) -}}
+{{- if eq (len $key) 0 -}}
+{{- fail "secretStoreService needs an encryption key. Upgrading an install that already stores data: do not create a new key; set secretStoreService.secretEncryptionKey to the value in the running Secret <fullname>-secret-store-key, or point secretStoreService.existingSecret at a Secret that holds it (README, \"Secret-store encryption key\"). New install: set secretStoreService.encryptionKeys to \"k1:<openssl rand -base64 32>\" and secretStoreService.activeEncryptionKey to k1." -}}
+{{- end -}}
 {{- fail (printf "secretStoreService.secretEncryptionKey must be 16, 24 or 32 characters (it is %d), or empty once activeEncryptionKey is set, or set secretStoreService.existingSecret to a Secret that has the key under SECRET_STORE_SECRET_KEY." (len $key)) -}}
 {{- end -}}
 {{- end -}}
