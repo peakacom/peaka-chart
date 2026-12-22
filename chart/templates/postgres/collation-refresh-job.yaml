@@ -1,0 +1,102 @@
+{{- if and (not .Values.externalPostgresql.enabled) .Values.postgresql.collationRefresh.enabled }}
+{{- /*
+The bundled Postgres keeps its data when its image changes, but a new base OS can bring a new glibc. Postgres then
+reports a collation version mismatch for every database and refuses CREATE DATABASE from template1, which breaks
+the Temporal schema job. This hook runs before that job (weight -1) and refreshes the recorded collation version, but
+only for the glibc changes listed in postgresql.collationRefresh.allowedChanges: changes whose sort order was checked
+to be the same, so the indexes stay valid without a REINDEX. Any other mismatch fails the hook and is left untouched.
+*/}}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "peaka.postgresql.fullname" . }}-collation-refresh
+  labels:
+    app.kubernetes.io/name: {{ include "peaka.fullname" . }}-postgres-collation-refresh
+    {{- include "peaka.labels" . | nindent 4 }}
+  annotations:
+    "helm.sh/hook": post-install,post-upgrade
+    "helm.sh/hook-weight": "-1"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 1
+  activeDeadlineSeconds: 900
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ include "peaka.fullname" . }}-postgres-collation-refresh
+        {{- include "peaka.selectorLabels" . | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      imagePullSecrets:
+        {{- if .Values.peakaContainerRegistryAccessSecret }}
+        - name: {{ .Values.peakaContainerRegistryAccessSecret.name }}
+        {{- end }}
+        {{- range $_, $secret := .Values.imagePullSecrets }}
+        - name: {{ $secret }}
+        {{- end }}
+      containers:
+        - name: collation-refresh
+          # The same image as the server, so the job knows which glibc the server should report once it runs it.
+          image: {{ default (include "peaka.image.registry" .) .Values.postgresql.image.registry }}/{{ .Values.postgresql.image.name }}:{{ .Values.postgresql.image.tag }}
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+          env:
+            - name: PGHOST
+              value: {{ include "peaka.postgresql.fullname" . }}
+            - name: PGPORT
+              value: {{ .Values.postgresql.service.port | quote }}
+            - name: PGUSER
+              value: postgres
+            - name: PGDATABASE
+              value: postgres
+            - name: PGPASSWORD
+              value: {{ .Values.postgresql.auth.postgresPassword | quote }}
+            - name: ALLOWED_CHANGES
+              value: {{ join " " .Values.postgresql.collationRefresh.allowedChanges | quote }}
+          command: ["bash", "-c"]
+          args:
+            - |
+              set -euo pipefail
+              q() { psql -X -q -At -v ON_ERROR_STOP=1 -c "$1" 2>/dev/null; }
+
+              # The image's own glibc version (e.g. 2.36). Wait until the server reports it too, so the check
+              # runs against the pod with the new image and not one still being replaced.
+              local_ver=$(getconf GNU_LIBC_VERSION | awk '{print $2}')
+              echo "image glibc: ${local_ver}"
+              for i in $(seq 1 120); do
+                server_ver=$(q "SELECT pg_database_collation_actual_version(oid) FROM pg_database WHERE datname = 'template1'" || true)
+                [ "${server_ver}" = "${local_ver}" ] && break
+                echo "waiting for postgres on glibc ${local_ver} (now: '${server_ver:-unreachable}')"
+                sleep 5
+              done
+              if [ "${server_ver:-}" != "${local_ver}" ]; then
+                echo "postgres did not come up on glibc ${local_ver}; nothing changed" >&2
+                exit 1
+              fi
+
+              refused=""
+              while IFS='|' read -r db recorded actual; do
+                [ -z "${db}" ] && continue
+                change="${recorded}->${actual}"
+                if [[ " ${ALLOWED_CHANGES} " == *" ${change} "* ]]; then
+                  echo "${db}: collation ${change}, refreshing the recorded version"
+                  q "ALTER DATABASE \"${db}\" REFRESH COLLATION VERSION"
+                else
+                  echo "${db}: collation ${change} is not a checked change; left as it is" >&2
+                  refused="${refused} ${db}"
+                fi
+              done < <(q "SELECT datname, datcollversion, pg_database_collation_actual_version(oid) FROM pg_database WHERE datcollversion IS NOT NULL AND datcollversion IS DISTINCT FROM pg_database_collation_actual_version(oid) ORDER BY datname")
+
+              if [ -n "${refused}" ]; then
+                echo "Unchecked collation change in:${refused}." >&2
+                echo "Compare the sort order of both glibc versions; if it differs, REINDEX these databases before running" >&2
+                echo "ALTER DATABASE <db> REFRESH COLLATION VERSION. If it is the same, add the change to" >&2
+                echo "postgresql.collationRefresh.allowedChanges." >&2
+                exit 1
+              fi
+              echo "collation versions are in line with glibc ${local_ver}"
+{{- end }}

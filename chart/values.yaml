@@ -307,7 +307,7 @@ traefikTls:
 dataMigrator:
   image:
     name: be-data-migrator
-    tag: v1.0.16-redhat_ubi
+    tag: v1.0.18-redhat_ubi
     imagePullPolicy: IfNotPresent
 
 # peaka uses postgresql to persist some internal data.
@@ -317,7 +317,7 @@ postgresql:
   image:
     registry:
     name: peaka-postgres
-    tag: v1.0.0-redhat_ubi
+    tag: 16.16-bookworm-redhat_ubi
   # Central DB every service depends on; explicit sizing so the cluster
   # LimitRange's 512Mi default limit never applies to it.
   resources:
@@ -343,6 +343,34 @@ postgresql:
     database: peaka_db
   bigtable:
     database: peaka_bigtable
+  # A post-install/post-upgrade hook that updates the collation version Postgres recorded for each database when
+  # a new image brings a new glibc. Off here: every UBI 9 image has the same glibc (2.34), so there is nothing to
+  # update. Turn it on when the image moves to another UBI major version, and list the change (for example
+  # "2.34->2.39") only after comparing the sort order of both versions; an unlisted change fails the hook.
+  collationRefresh:
+    enabled: false
+    allowedChanges: []
+  # pg_isready over TCP: the image's first-boot initdb server listens only on the
+  # Unix socket, so the pod turns Ready only once the real server is up. The
+  # startup budget (10 min) covers initdb and crash recovery.
+  startupProbe:
+    exec:
+      command: ["pg_isready", "-h", "127.0.0.1", "-p", "5432", "-U", "postgres"]
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 60
+  livenessProbe:
+    exec:
+      command: ["pg_isready", "-h", "127.0.0.1", "-p", "5432", "-U", "postgres"]
+    periodSeconds: 20
+    timeoutSeconds: 5
+    failureThreshold: 6
+  readinessProbe:
+    exec:
+      command: ["pg_isready", "-h", "127.0.0.1", "-p", "5432", "-U", "postgres"]
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 3
 
 # @param externalPostgresql Set the configuration below if you want to use some existing postgresql server
 # If internal postgresql is used, set externalPostgresql.enabled to false
@@ -365,7 +393,7 @@ hiveMetastore:
   image:
     registry:
     name: hive-metastore
-    tag: v1.0.0-redhat_ubi
+    tag: v1.0.6-redhat_ubi
     pullPolicy: IfNotPresent
   # POC sizing: 10240 (10GB) heap OOMKilled (exit 137) under the cluster
   # LimitRange. Keep heap modest and give an explicit resources limit above it.
@@ -383,6 +411,27 @@ hiveMetastore:
   # postgres is the Peaka default (mariadb/mysql subchart is disabled).
   metastoreType: postgres
   servicePort: 9083
+  # The image has no health endpoint, so the probes check the Thrift port. Every
+  # start runs schematool -initOrUpgradeSchema before the port opens; the startup
+  # budget (10 min) covers a schema upgrade.
+  startupProbe:
+    tcpSocket:
+      port: 9083
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 60
+  livenessProbe:
+    tcpSocket:
+      port: 9083
+    periodSeconds: 20
+    timeoutSeconds: 5
+    failureThreshold: 3
+  readinessProbe:
+    tcpSocket:
+      port: 9083
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 3
 
 # s3 compatible object storage configuration. By default, Peaka uses MinIO.
 # for the full list of values, see https://github.com/minio/minio/tree/master/helm/minio
@@ -400,6 +449,11 @@ minio:
     enabled: false
   mode: standalone
   replicas: 1
+  # Standalone MinIO runs one pod on a ReadWriteOnce PVC. The subchart's
+  # default RollingUpdate (maxSurge 100%) starts a second pod on the same volume,
+  # which hangs on a multi-attach error or runs two servers on one data dir.
+  deploymentUpdate:
+    type: Recreate
   # Upstream minio chart defaults to requests.memory=16Gi with NO limit; the
   # cluster LimitRange then injects a 512Mi default limit and the pod becomes
   # invalid (request > limit) -> ReplicaSet FailedCreate, no pod at all.
@@ -619,6 +673,11 @@ permify:
   imagePullSecrets:
     - name: peaka-docker-registry
   replicaCount: 1
+  # Permify connects straight to Postgres; the chart no longer ships the pgcat pooler. The URI lives in a
+  # Secret, so a change to it does not restart Permify by itself: this annotation changed with the switch so
+  # that the upgrade that removes pgcat also restarts Permify onto the new URI.
+  podAnnotations:
+    peaka.com/database-connection: direct
   # Restricted clusters: default-SA override in overlays/openshift-restricted.yaml.
   # NOTE: the `exec ... permify: Permission denied` root cause was NOT the SA —
   # hardened SELinux blocks direct entrypoint-exec of static Go binaries; the
@@ -662,121 +721,6 @@ permify:
         interval: 200h
         window: 200h
         timeout: 5m
-
-pgcat:
-  enabled: true
-  # Restricted clusters: the default-SA override lives in overlays/openshift-restricted.yaml.
-  serviceAccount:
-    create: true
-    name: ""
-    annotations: {}
-  service:
-    type: ClusterIP
-    port: 6432
-  image:
-    repository: europe-west3-docker.pkg.dev/code2-324814/peaka-ubi-images/pgcat
-    tag: v1.2.0-ubi.1
-    pullSecrets:
-      - name: peaka-docker-registry
-  resources:
-    requests:
-      cpu: 100m
-      memory: 128Mi
-    limits:
-      cpu: 500m
-      memory: 512Mi
-  configuration:
-    general:
-      ## @param configuration.general.host What IP to run on, 0.0.0.0 means accessible from everywhere.
-      host: "0.0.0.0"
-
-      ## @param configuration.general.port Port to run on, same as PgBouncer used in this example.
-      port: 6432
-
-      ## @param configuration.general.enable_prometheus_exporter Whether to enable prometheus exporter or not.
-      enable_prometheus_exporter: false
-
-      ## @param configuration.general.prometheus_exporter_port Port at which prometheus exporter listens on.
-      prometheus_exporter_port: 9930
-
-      # How long an idle connection with a server is left open (ms).
-      idle_timeout: 65000
-
-      # @param configuration.general.connect_timeout How long to wait before aborting a server connection (ms).
-      connect_timeout: 5000
-
-      # Max connection lifetime before it's closed, even if actively used.
-      server_lifetime: 86400000  # 24 hours
-
-      # Whether to use TLS for server connections or not.
-      server_tls: false
-
-      # How long a client is allowed to be idle while in a transaction (ms).
-      idle_client_in_transaction_timeout: 0  # milliseconds
-
-      # @param configuration.general.healthcheck_timeout How much time to give `SELECT 1` health check query to return with a result (ms).
-      healthcheck_timeout: 1000
-
-      # @param configuration.general.healthcheck_delay How long to keep connection available for immediate re-use, without running a healthcheck query on it
-      healthcheck_delay: 30000
-
-      # @param configuration.general.shutdown_timeout How much time to give clients during shutdown before forcibly killing client connections (ms).
-      shutdown_timeout: 60000
-
-      # @param configuration.general.ban_time For how long to ban a server if it fails a health check (seconds).
-      ban_time: 60    # seconds
-
-      # @param configuration.general.log_client_connections If we should log client connections
-      log_client_connections: false
-
-      # @param configuration.general.log_client_disconnections If we should log client disconnections
-      log_client_disconnections: false
-
-      # TLS
-      # tls_certificate: "server.cert"
-      # tls_private_key: "server.key"
-      tls_certificate: "-"
-      tls_private_key: "-"
-
-      # Credentials to access the virtual administrative database (pgbouncer or pgcat)
-      # Connecting to that database allows running commands like `SHOW POOLS`, `SHOW DATABASES`, etc..
-      admin_username: "postgres"
-      admin_password: "postgres"
-
-      # Query to be sent to servers to obtain the hash used for md5 authentication. The connection will be
-      # established using the database configured in the pool. This parameter is inherited by every pool and
-      # can be redefined in pool configuration.
-      auth_query: null
-
-      # User to be used for connecting to servers to obtain the hash used for md5 authentication by sending
-      # the query specified in auth_query_user. The connection will be established using the database configured
-      # in the pool. This parameter is inherited by every pool and can be redefined in pool configuration.
-      #
-      # @param configuration.general.auth_query_user
-      auth_query_user: null
-
-      # Password to be used for connecting to servers to obtain the hash used for md5 authentication by sending
-      # the query specified in auth_query_user. The connection will be established using the database configured
-      # in the pool. This parameter is inherited by every pool and can be redefined in pool configuration.
-      #
-      # @param configuration.general.auth_query_password
-      auth_query_password: null
-
-      # Number of seconds of connection idleness to wait before sending a keepalive packet to the server.
-      tcp_keepalives_idle: 5
-
-      # Number of unacknowledged keepalive packets allowed before giving up and closing the connection.
-      tcp_keepalives_count: 5
-
-      # Number of seconds between keepalive packets.
-      tcp_keepalives_interval: 5
-    pools:
-      [ {
-        # gets pool name from permify.app.database.name
-        pool_mode: "session",
-        query_parser_enabled: "true",
-        query_parser_read_write_splitting: "true",
-      } ]
 
 # Default values for cp-kafka-connect.
 # Debezium (CDC) Connect: <release>-kafka-connect. Disabled; CDC is retired.
@@ -1435,6 +1379,28 @@ temporal:
 
     securityContext: {}
 
+    startupProbe:
+      httpGet:
+        path: /
+        port: http
+      periodSeconds: 5
+      timeoutSeconds: 3
+      failureThreshold: 24
+    livenessProbe:
+      httpGet:
+        path: /
+        port: http
+      periodSeconds: 20
+      timeoutSeconds: 5
+      failureThreshold: 3
+    readinessProbe:
+      httpGet:
+        path: /
+        port: http
+      periodSeconds: 10
+      timeoutSeconds: 5
+      failureThreshold: 3
+
   schema:
     setup:
       enabled: true
@@ -1590,7 +1556,7 @@ trino:
   image:
     name: trino
     pullPolicy: IfNotPresent
-    tag: v1.0.59-redhat_ubi
+    tag: v1.0.65-redhat_ubi
   initContainers: {}
   auth: {}
     # Set username and password
@@ -1886,7 +1852,7 @@ cloudGateway:
   replicaCount: 1
   image:
     name: be-cloud-gateway
-    tag: v1.0.26-redhat_ubi
+    tag: v1.0.27-redhat_ubi
     imagePullPolicy: IfNotPresent
   resources:
     requests:
@@ -1980,19 +1946,20 @@ dataCache:
   replicaCount: 1
   image:
     name: be-data-cache
-    tag: v1.0.25-redhat_ubi
+    tag: v1.0.30-redhat_ubi
     imagePullPolicy: IfNotPresent
   sidecar:
     imageName: be-common-flow-utilities-service
-    imageTag: v1.0.0-redhat_ubi
+    imageTag: v0.0.25-redhat_ubi
     imagePullPolicy: IfNotPresent
+    # Since v0.0.24 the sidecar runs two Node processes, each with its own heap; cloud peaks at ~1Gi per process.
     resources:
       requests:
         cpu: 100m
         memory: 256Mi
       limits:
         cpu: 500m
-        memory: 512Mi
+        memory: 2560Mi
   # CPU: with empty resources the cluster LimitRange throttles the JVM so hard
   # that startup exceeds the startup-probe window and the pod restart-loops.
   # Sized generously: cache flows are both CPU- and memory-intensive.
@@ -2051,7 +2018,7 @@ dataRest:
   replicaCount: 1
   image:
     name: be-data-rest
-    tag: v1.0.55-redhat_ubi
+    tag: v1.0.63-redhat_ubi
     imagePullPolicy: IfNotPresent
   resources:
     requests:
@@ -2176,7 +2143,7 @@ dispatcherDlq:
   replicaCount: 1
   image:
     name: be-dispatcher-dlq
-    tag: v1.0.0-redhat_ubi
+    tag: v1.0.1-redhat_ubi
     imagePullPolicy: IfNotPresent
   resources:
     requests:
@@ -2219,7 +2186,7 @@ emailService:
   replicaCount: 1
   image:
     name: be-email-service
-    tag: v1.0.0-redhat_ubi
+    tag: v1.0.1-redhat_ubi
     imagePullPolicy: IfNotPresent
   resources:
     requests:
@@ -2260,7 +2227,7 @@ mcpServer:
   replicaCount: 1
   image:
     name: peaka-mcp-server
-    tag: v0.15.5-redhat_ubi
+    tag: v0.15.8-redhat_ubi
     imagePullPolicy: IfNotPresent
   resources:
     requests:
@@ -2298,7 +2265,7 @@ metadataService:
   replicaCount: 1
   image:
     name: be-metadata-service
-    tag: v1.0.3-redhat_ubi
+    tag: v1.0.4-redhat_ubi
     imagePullPolicy: IfNotPresent
   initContainer:
     image:
@@ -2359,7 +2326,7 @@ monitoringService:
   replicaCount: 1
   image:
     name: be-monitoring-service
-    tag: v1.0.8-redhat_ubi
+    tag: v1.0.9-redhat_ubi
     imagePullPolicy: IfNotPresent
   resources:
     requests:
@@ -2409,7 +2376,7 @@ oauth2AuthorizationServer:
   replicaCount: 1
   image:
     name: be-oauth2-authorization-server
-    tag: v1.0.14-redhat_ubi
+    tag: v1.0.15-redhat_ubi
     imagePullPolicy: IfNotPresent
   resources:
     requests:
@@ -2457,7 +2424,7 @@ permissionService:
   replicaCount: 1
   image:
     name: be-permission-service
-    tag: v1.0.4-redhat_ubi
+    tag: v1.0.5-redhat_ubi
     imagePullPolicy: IfNotPresent
   resources:
     requests:
@@ -2471,56 +2438,6 @@ permissionService:
   # Readiness gates on these health contributors; a real dependency outage takes
   # the pod out of traffic (liveness stays up). Names must match live contributors.
   readinessHealthGroup: "readinessState,r2dbc,permify"
-  # Liveness hits the dependency-free availability probe so a dependency outage
-  # (db/redis/etc.) takes the pod out of traffic via readiness, not a restart.
-  # Startup gate: give the app time to come up before liveness/readiness
-  # begin; hits the same dependency-free endpoint as liveness.
-  startupProbe:
-    httpGet:
-      path: /actuator/health/liveness
-      port: 9090
-      scheme: HTTP
-    periodSeconds: 5
-    failureThreshold: 36
-    timeoutSeconds: 3
-  livenessProbe:
-    failureThreshold: 3
-    httpGet:
-      path: /actuator/health/liveness
-      port: 9090
-      scheme: HTTP
-    initialDelaySeconds: 60
-    periodSeconds: 20
-    successThreshold: 1
-    timeoutSeconds: 5
-  readinessProbe:
-    failureThreshold: 3
-    httpGet:
-      path: /actuator/health/readiness
-      port: 9090
-      scheme: HTTP
-    initialDelaySeconds: 60
-    periodSeconds: 5
-    successThreshold: 1
-    timeoutSeconds: 5
-
-runtimeApi:
-  replicaCount: 1
-  image:
-    name: be-runtime-api
-    tag: v1.0.0-redhat_ubi
-    imagePullPolicy: IfNotPresent
-  resources:
-    requests:
-      cpu: 250m
-      memory: 512Mi
-    limits:
-      cpu: "1"
-      memory: 1536Mi
-  nodeSelector: {}
-  affinity: {}
-  # Readiness gates on these health contributors (see other services for notes).
-  readinessHealthGroup: "readinessState,r2dbc"
   # Liveness hits the dependency-free availability probe so a dependency outage
   # (db/redis/etc.) takes the pod out of traffic via readiness, not a restart.
   # Startup gate: give the app time to come up before liveness/readiness
@@ -2608,7 +2525,7 @@ searchService:
   replicaCount: 1
   image:
     name: be-search-service
-    tag: v1.0.18-redhat_ubi
+    tag: v1.0.22-redhat_ubi
     imagePullPolicy: IfNotPresent
   resources:
     requests:
@@ -2620,6 +2537,11 @@ searchService:
   nodeSelector: {}
   affinity: {}
   bullDashboardEnabled: false
+  # Escape hatch: the search service stops checking TLS certificates on its outbound HTTPS calls (LLM providers,
+  # other services) and on its PostgreSQL connections (externalPostgresql.tls); the connections stay encrypted.
+  # Leave it false and add the private CA to global.customCACertificates instead. Needs a be-search-service image
+  # that reads ALLOW_INSECURE_TLS; older images ignore it.
+  allowInsecureTls: false
   # Liveness is dependency-free; readiness gates on the backing store.
   # Startup gate: give the app time to come up before liveness/readiness
   # begin; hits the same dependency-free endpoint as liveness.
@@ -2648,10 +2570,38 @@ searchService:
 
 secretStoreService:
   replicaCount: 1
-  secretEncryptionKey: "XXjAe6xLfVWTG5Rf"
+  # Legacy key (16, 24 or 32 characters) that encrypts the credentials secret-store keeps in its database; the chart
+  # puts it in the Secret <fullname>-secret-store-key, which only secret-store reads. A new install needs this key,
+  # existingSecret, or a key ring (encryptionKeys and activeEncryptionKey). On helm upgrade, leave it empty to keep the
+  # key the install runs with. Never change the key of an install that already stores data: the stored values would
+  # become unreadable.
+  secretEncryptionKey: ""
+  # Only for installs that never set a key and are upgraded with helm template, which cannot read the current key from
+  # the cluster: keeps the public key that chart versions up to 1.1.0-beta.35 set by default. Not for new installs.
+  useFormerDefaultKey: false
+  # Removes the legacy key from the Secret. Set it, with secretEncryptionKey empty, only after reencryptJob has rewritten
+  # every stored value with activeEncryptionKey and no backup you may restore needs the legacy key.
+  dropLegacyKey: false
+  # Name of an existing Secret with the key under SECRET_STORE_SECRET_KEY. When set, the chart creates no Secret and
+  # secretEncryptionKey is not used.
+  existingSecret: ""
+  # AES-256-GCM keys (secret-store image with key ring support). Comma-separated id:base64 pairs, each base64 of 32
+  # random bytes, e.g. "k1:$(openssl rand -base64 32)". Rendered into the same Secret as SECRET_STORE_KEYS; with
+  # existingSecret, put SECRET_STORE_KEYS in that Secret instead. Keys only make stored values readable: values are
+  # written with a v2 key only once activeEncryptionKey names it.
+  encryptionKeys: ""
+  # Id from encryptionKeys that new values are written with. Empty: new values keep the legacy format and key.
+  # Rotation: add the new key next to the old one, make it active, run reencryptJob, then drop the old key once no
+  # row and no backup you may restore needs it. The legacy key goes the same way, with dropLegacyKey.
+  activeEncryptionKey: ""
+  # One-off Job that rewrites every stored value with the active key (or, with dryRun, only checks and counts them).
+  # It gets a new name on every helm upgrade, so leave it disabled after use.
+  reencryptJob:
+    enabled: false
+    dryRun: true
   image:
     name: be-secret-store-service
-    tag: v1.0.0-redhat_ubi
+    tag: v0.0.24-redhat_ubi
     imagePullPolicy: IfNotPresent
   resources:
     requests:
@@ -2696,12 +2646,23 @@ secretStoreService:
     periodSeconds: 5
     successThreshold: 1
     timeoutSeconds: 5
+  # Only the services that call secret-store (auth, email, search, token, studio-api) may reach it.
+  # The cluster's CNI must enforce NetworkPolicy (e.g. Calico, Cilium, GKE Dataplane V2, EKS with network policy
+  # enabled); on a CNI that does not (e.g. plain flannel) this object is stored and has no effect.
+  networkPolicy:
+    # Set false if a service of yours must reach secret-store, or if you may not create NetworkPolicies in this
+    # namespace (the install or upgrade then fails with "forbidden").
+    enabled: true
+    # Namespace whose pods may scrape the metrics port (9090), matched on the label kubernetes.io/metadata.name
+    # that Kubernetes sets on every namespace. Set it to the namespace your monitoring runs in, or "" to allow nobody.
+    # Prometheus for user workloads runs in this namespace on OpenShift.
+    metricsNamespace: openshift-user-workload-monitoring
 
 studioApi:
   replicaCount: 1
   image:
     name: be-studio-api
-    tag: v1.0.72-redhat_ubi
+    tag: v1.0.80-redhat_ubi
     imagePullPolicy: IfNotPresent
   # CPU/memory: with empty resources the cluster LimitRange injects a 512Mi
   # memory limit + a small CPU cap; the biggest Spring service then can't start
@@ -2756,7 +2717,7 @@ tokenService:
   replicaCount: 1
   image:
     name: be-token-service
-    tag: v1.0.12-redhat_ubi
+    tag: v1.0.14-redhat_ubi
     imagePullPolicy: IfNotPresent
   resources:
     requests:
@@ -2806,7 +2767,7 @@ webhookResolver:
   replicaCount: 1
   image:
     name: be-webhook-resolver
-    tag: v1.0.0-redhat_ubi
+    tag: v1.0.1-redhat_ubi
     imagePullPolicy: IfNotPresent
   resources:
     requests:
@@ -2849,7 +2810,7 @@ workflowHistory:
   replicaCount: 1
   image:
     name: be-workflow-history
-    tag: v1.0.1-redhat_ubi
+    tag: v1.0.2-redhat_ubi
     imagePullPolicy: IfNotPresent
   resources:
     requests:
@@ -2899,7 +2860,7 @@ workflowStarter:
   replicaCount: 1
   image:
     name: be-workflow-starter
-    tag: v1.0.8-redhat_ubi
+    tag: v1.0.11-redhat_ubi
     imagePullPolicy: IfNotPresent
   resources:
     requests:
@@ -2942,19 +2903,20 @@ workflowWorkerExpress:
   replicaCount: 1
   image:
     name: be-workflow-worker-express
-    tag: v1.0.8-redhat_ubi
+    tag: v1.0.11-redhat_ubi
     imagePullPolicy: IfNotPresent
   sidecar:
     imageName: be-common-flow-utilities-service
-    imageTag: v1.0.0-redhat_ubi
+    imageTag: v0.0.25-redhat_ubi
     imagePullPolicy: IfNotPresent
+    # Since v0.0.24 the sidecar runs two Node processes, each with its own heap; cloud peaks at ~1Gi per process.
     resources:
       requests:
         cpu: 100m
         memory: 256Mi
       limits:
         cpu: 500m
-        memory: 512Mi
+        memory: 2560Mi
     readinessProbe: {}
   resources:
     requests:
@@ -3046,7 +3008,7 @@ studioWeb:
     name: fe-studio-app
     # fe CI now builds -redhat_ubi variants on release tags (since v1.1.199);
     # tracks main's pinned fe version.
-    tag: v1.2.33-redhat_ubi
+    tag: v1.2.36-redhat_ubi
     imagePullPolicy: IfNotPresent
   resources:
     requests:
@@ -3064,8 +3026,8 @@ releaseState:
   image:
     name: be-release-state
     # v1.0.6: static Go binary exec'd via /bin/sh for SELinux-hardened clusters
-    # (Turkcell) + ubi-minimal base.
-    tag: v1.0.6-redhat_ubi
+    # + ubi-minimal base. v1.0.7: patched Go and Go dependencies.
+    tag: v1.0.7-redhat_ubi
     imagePullPolicy: IfNotPresent
   # create:false renders none of SA/Role/RoleBinding AND drops the
   # serviceAccountName from the deployment, so the pod runs under the

@@ -58,12 +58,6 @@ permify:
     create: false
     name: default
 
-pgcat:
-  serviceAccount:
-    create: false
-    name: default
-    annotations: {}
-
 traefik:
   serviceAccount:
     # traefik uses an existing SA whenever "name" is set (no create key upstream).

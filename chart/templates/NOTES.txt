@@ -1,1 +1,12 @@
 {{ include "peaka.chart" . }} deployed!
+{{- if and (not .Values.secretStoreService.existingSecret) (eq (include "peaka.secretStore.legacyKey" .) (include "peaka.secretStore.formerDefaultKey" .)) }}
+
+NOTE: secret-store uses the key earlier chart versions set by default, which is public. Keep it while stored values
+use it, and move them to a key of your own: see "Moving to AES-256-GCM and rotating the key" in the README.
+{{- end }}
+{{- if .Values.secretStoreService.networkPolicy.enabled }}
+
+NetworkPolicy {{ include "peaka.fullname" . }}-be-secret-store-service lets only auth, email, search, token and studio-api of
+this release reach secret-store (on a CNI that enforces NetworkPolicy). If a service of yours must reach it, or you
+may not create NetworkPolicies in this namespace, set secretStoreService.networkPolicy.enabled=false.
+{{- end }}

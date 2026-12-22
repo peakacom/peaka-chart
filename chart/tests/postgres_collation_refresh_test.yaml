@@ -1,0 +1,55 @@
+# Run from the repo root: helm unittest chart
+suite: postgres collation refresh
+templates:
+  - templates/postgres/collation-refresh-job.yaml
+release:
+  name: peaka
+  namespace: peaka
+set:
+  # redhat-certified's values.schema.json requires the registry key.
+  peakaContainerRegistryAccessSecret.gcpRegistryAuth.password: test-only
+  # Off by default on this branch.
+  postgresql.collationRefresh.enabled: true
+  postgresql.collationRefresh.allowedChanges: ["2.34->2.39"]
+tests:
+  - it: runs as a post-install/post-upgrade hook before the Temporal schema job (weight 0)
+    asserts:
+      - isKind:
+          of: Job
+      - equal:
+          path: metadata.annotations["helm.sh/hook"]
+          value: post-install,post-upgrade
+      - equal:
+          path: metadata.annotations["helm.sh/hook-weight"]
+          value: "-1"
+  - it: uses the server's image and connects to the in-chart Postgres service
+    set:
+      postgresql.image.tag: 16.16-bookworm
+    asserts:
+      - matchRegex:
+          path: spec.template.spec.containers[0].image
+          pattern: /peaka-postgres:16\.16-bookworm$
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PGHOST
+            value: peaka-postgres
+  - it: passes only the checked glibc changes
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: ALLOWED_CHANGES
+            value: "2.34->2.39"
+  - it: is not rendered for an external Postgres
+    set:
+      externalPostgresql.enabled: true
+    asserts:
+      - hasDocuments:
+          count: 0
+  - it: can be turned off
+    set:
+      postgresql.collationRefresh.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0

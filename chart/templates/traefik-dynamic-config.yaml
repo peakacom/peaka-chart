@@ -90,12 +90,6 @@ data:
           priority: 11
           middlewares: ["strip-studioapi"]
           service: be-release-state
-        runtime-api:
-          entryPoints: ["{{ $ep }}"]
-          rule: "PathPrefix(`/{{ $svcPath }}/runtimeapi`)"
-          priority: 10
-          middlewares: ["strip-runtimeapi"]
-          service: be-runtime-api
         search:
           entryPoints: ["{{ $ep }}"]
           rule: "PathPrefix(`/{{ $svcPath }}/studioapi/search`)"
@@ -198,10 +192,6 @@ data:
         strip-dispatcher:
           replacePathRegex:
             regex: "^/{{ $svcPath }}/dispatcher/(.*)"
-            replacement: "/${1}"
-        strip-runtimeapi:
-          replacePathRegex:
-            regex: "^/{{ $svcPath }}/runtimeapi/(.*)"
             replacement: "/${1}"
         strip-sharedb:
           replacePathRegex:
@@ -332,11 +322,6 @@ data:
             passHostHeader: true
             servers:
               - url: http://{{ $fullname }}-be-release-state:80
-        be-runtime-api:
-          loadBalancer:
-            passHostHeader: true
-            servers:
-              - url: http://{{ $fullname }}-be-runtime-api:80
         be-search-service:
           loadBalancer:
             passHostHeader: true

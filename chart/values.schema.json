@@ -167,6 +167,34 @@
       ],
       "description": "Optional OpenAI API key to enable AI-assisted features."
     },
+    "jwt": {
+      "type": "object",
+      "description": "RSA key pair that signs user sessions. Required.",
+      "properties": {
+        "existingSecret": {
+          "type": "string",
+          "description": "Name of a Secret in this namespace with the keys privatekey.pem and publickey.pem."
+        }
+      }
+    },
+    "secretStoreService": {
+      "type": "object",
+      "description": "Encryption key of the stored data source credentials. A new installation needs either an existing Secret, or an encryption key and its id. Leave empty when upgrading.",
+      "properties": {
+        "existingSecret": {
+          "type": "string",
+          "description": "Name of a Secret in this namespace with the key SECRET_STORE_KEYS or SECRET_STORE_SECRET_KEY."
+        },
+        "encryptionKeys": {
+          "type": "string",
+          "description": "Encryption key as id:base64 of 32 random bytes, e.g. k1:<output of openssl rand -base64 32>."
+        },
+        "activeEncryptionKey": {
+          "type": "string",
+          "description": "Id of the encryption key to use, e.g. k1."
+        }
+      }
+    },
     "sampleDataAppId": {
       "type": [
         "string",
