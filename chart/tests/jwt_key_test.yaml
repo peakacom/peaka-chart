@@ -28,8 +28,9 @@ tests:
   - it: refuses to render without a key pair
     template: templates/jwt-rsa-secret.yaml
     asserts:
+      # The message spans several lines; helm-unittest matches its last one.
       - failedTemplate:
-          errorPattern: jwt.privateKey and jwt.publicKey must be set
+          errorPattern: pass it with --set-file jwt.privateKey=private.pem --set-file jwt.publicKey=public.pem
   - it: refuses a PKCS#1 private key, which the services cannot read
     template: templates/jwt-rsa-secret.yaml
     set:
