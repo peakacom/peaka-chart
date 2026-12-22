@@ -14,6 +14,17 @@ spec:
   entryPoints:
     - {{ include "peaka.ingress.entryPoint" . }}
   routes:
+    # Studio's service-to-service paths stay off the public routes.
+    - match: PathPrefix(`/{{ include "peaka.routes.servicePath" . }}/studioapi/api/internal`)
+      kind: Rule
+      priority: 1000
+      middlewares:
+        - name: {{ include "peaka.fullname" . }}-block-studio-internal
+      services:
+        - name: {{ include "peaka.fullname" . }}-be-studio-api
+          port: http
+          passHostHeader: true
+
     - match: PathPrefix(`/{{ include "peaka.routes.servicePath" . }}/studioapi/api`)
       kind: Rule
       priority: 10
@@ -77,4 +88,17 @@ metadata:
 spec:
   replacePathRegex:
     regex: "^/{{ include "peaka.routes.servicePath" . }}/studioapi/(.*)"
-    replacement: "/${1}"{{- end }}
+    replacement: "/${1}"
+
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: {{ include "peaka.fullname" . }}-block-studio-internal
+  labels:
+    app.kubernetes.io/name: {{ include "peaka.fullname" . }}-be-studio-api
+    {{- include "peaka.labels" . | nindent 4 }}
+spec:
+  replacePath:
+    path: /forbidden
+{{- end }}
