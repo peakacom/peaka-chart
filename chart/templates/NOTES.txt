@@ -1,8 +1,8 @@
 {{ include "peaka.chart" . }} deployed!
-{{- if and (not .Values.secretStoreService.existingSecret) (eq (toString .Values.secretStoreService.secretEncryptionKey | sha256sum) (include "peaka.secretStore.formerDefaultKeySha256" .)) }}
+{{- if and (not .Values.secretStoreService.existingSecret) (eq (include "peaka.secretStore.legacyKey" .) (include "peaka.secretStore.formerDefaultKey" .)) }}
 
-NOTE: secretStoreService.secretEncryptionKey is the key earlier chart versions set by default. Keep it while stored
-values use it, and move them to a key of your own: see "Moving to AES-256-GCM and rotating the key" in the README.
+NOTE: secret-store uses the key earlier chart versions set by default, which is public. Keep it while stored values
+use it, and move them to a key of your own: see "Moving to AES-256-GCM and rotating the key" in the README.
 {{- end }}
 {{- if .Values.secretStoreService.networkPolicy.enabled }}
 

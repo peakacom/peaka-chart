@@ -90,10 +90,39 @@ stay deployed (e.g. migration staging buckets still living there).
 {{- end -}}
 {{- end }}
 
+{{- /*
+Compares the key ring in values with the one the install runs with, when Helm can read the cluster. Removing an old key
+after a rotation is fine; losing the key new values are written with, or changing a key under the same id, is not.
+*/}}
+{{- define "peaka.validate.secretStoreLiveRing" }}
+{{- $ring := .ring -}}
+{{- $name := include "peaka.fullname" .root -}}
+{{- $ns := .root.Release.Namespace -}}
+{{- $active := "" -}}
+{{- $deployment := lookup "apps/v1" "Deployment" $ns (printf "%s-be-secret-store-service" $name) | default dict -}}
+{{- range $container := dig "spec" "template" "spec" "containers" list $deployment -}}
+{{- range $env := $container.env -}}
+{{- if eq $env.name "SECRET_STORE_ACTIVE_KEY" -}}{{- $active = $env.value -}}{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- $secret := lookup "v1" "Secret" $ns (printf "%s-secret-store-key" $name) | default dict -}}
+{{- range $entry := splitList "," (dig "data" "SECRET_STORE_KEYS" "" $secret | b64dec) -}}
+{{- $parts := splitn ":" 2 (trim $entry) -}}
+{{- if hasKey $ring $parts._0 -}}
+{{- if ne (get $ring $parts._0) (trim (default "" $parts._1)) -}}
+{{- fail (printf "secretStoreService.encryptionKeys: key %s is not the one this install runs with under that id, so the values written with it would become unreadable. Add a new key under a new id." $parts._0) -}}
+{{- end -}}
+{{- else if and $active (eq $parts._0 $active) -}}
+{{- fail (printf "secretStoreService.encryptionKeys lacks key %s, which this install writes with: the values written with it would become unreadable. Rotate to another key first (README, \"Moving to AES-256-GCM and rotating the key\")." $active) -}}
+{{- end -}}
+{{- end -}}
+{{- end }}
+
 {{- define "peaka.validate.secretStore" }}
 {{- $active := toString .Values.secretStoreService.activeEncryptionKey -}}
 {{- if not .Values.secretStoreService.existingSecret -}}
 {{- $ids := list -}}
+{{- $ring := dict -}}
 {{- range $entry := splitList "," (toString .Values.secretStoreService.encryptionKeys) -}}
 {{- $entry = trim $entry -}}
 {{- if $entry -}}
@@ -108,17 +137,27 @@ stay deployed (e.g. migration staging buckets still living there).
 {{- fail (printf "secretStoreService.encryptionKeys: key %s must be base64 of exactly 32 bytes (openssl rand -base64 32)." $parts._0) -}}
 {{- end -}}
 {{- $ids = append $ids $parts._0 -}}
+{{- $_ := set $ring $parts._0 (trim $parts._1) -}}
 {{- end -}}
 {{- end -}}
 {{- if and $active (not (has $active $ids)) -}}
 {{- fail (printf "secretStoreService.activeEncryptionKey %s is not an id in secretStoreService.encryptionKeys." $active) -}}
 {{- end -}}
-{{- $key := toString .Values.secretStoreService.secretEncryptionKey -}}
+{{- include "peaka.validate.secretStoreLiveRing" (dict "root" . "ring" $ring) -}}
+{{- $own := toString .Values.secretStoreService.secretEncryptionKey -}}
+{{- if and $own .Values.secretStoreService.useFormerDefaultKey (ne $own (include "peaka.secretStore.formerDefaultKey" .)) -}}
+{{- fail "secretStoreService.useFormerDefaultKey is only for installs that never set a key, but secretStoreService.secretEncryptionKey has a key of your own. Set useFormerDefaultKey to false." -}}
+{{- end -}}
+{{- $live := include "peaka.secretStore.liveLegacyKey" . -}}
+{{- if and $own $live (ne $own $live) -}}
+{{- fail "secretStoreService.secretEncryptionKey is not the key this install runs with, so the stored values would become unreadable. Leave it empty to keep the current key." -}}
+{{- end -}}
+{{- $key := include "peaka.secretStore.legacyKey" . -}}
 {{- if and $active (eq (len $key) 0) -}}
 {{- /* legacy key dropped after the re-encryption job: v2 keys alone are enough */ -}}
 {{- else if not (has (len $key) (list 16 24 32)) -}}
 {{- if eq (len $key) 0 -}}
-{{- fail "secretStoreService needs an encryption key. Upgrading an install that already stores data: do not create a new key; set secretStoreService.secretEncryptionKey to the value in the running Secret <fullname>-secret-store-key, or point secretStoreService.existingSecret at a Secret that holds it (README, \"Secret-store encryption key\"). New install: set secretStoreService.encryptionKeys to \"k1:<openssl rand -base64 32>\" and secretStoreService.activeEncryptionKey to k1." -}}
+{{- fail "secretStoreService needs an encryption key. Upgrading an install that already stores data: do not create a new key. If you never set one, set secretStoreService.useFormerDefaultKey to true; if you did, set secretStoreService.secretEncryptionKey to that key (README, \"Upgrading from a chart version with a default key\"). New install: set secretStoreService.encryptionKeys to \"k1:<openssl rand -base64 32>\" and secretStoreService.activeEncryptionKey to k1." -}}
 {{- end -}}
 {{- fail (printf "secretStoreService.secretEncryptionKey must be 16, 24 or 32 characters (it is %d), or empty once activeEncryptionKey is set, or set secretStoreService.existingSecret to a Secret that has the key under SECRET_STORE_SECRET_KEY." (len $key)) -}}
 {{- end -}}

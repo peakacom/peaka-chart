@@ -327,7 +327,7 @@ secret-store pod reads; earlier chart versions put it in the env ConfigMap that 
 `secretStoreService.secretEncryptionKey` (16, 24 or 32 characters), or set `secretStoreService.existingSecret` to a
 Secret you manage, with the key under `SECRET_STORE_SECRET_KEY`.
 
-The chart has no default key: rendering fails until one of these is set.
+The chart has no default key: a new install does not render until one of these is set.
 
 - `secretStoreService.existingSecret`, a Secret you manage with `SECRET_STORE_SECRET_KEY` and/or `SECRET_STORE_KEYS`.
 - `secretStoreService.secretEncryptionKey` (16, 24 or 32 characters).
@@ -337,22 +337,17 @@ The chart has no default key: rendering fails until one of these is set.
 Never change the key of an install that already stores data: every stored value would become unreadable.
 
 #### Upgrading from a chart version with a default key
-If your values never set `secretEncryptionKey` or `existingSecret`, the install uses the key earlier chart versions
-set by default, and the upgrade stops with "secretStoreService needs an encryption key". **Do not create a new key.**
-Keep the one the install uses: copy the running Secret under a name of your own, then point the chart at it. Nothing
-is printed on the way:
+Chart versions up to `1.1.0-beta.35` set a public key by default. An install that never set its own key must keep using
+that one until its stored values are re-encrypted:
 
-```bash
-kubectl -n <namespace> get secret <fullname>-secret-store-key -o json \
-  | jq '{apiVersion, kind, type, data, metadata: {name: "<fullname>-secret-store-key-own"}}' \
-  | kubectl -n <namespace> apply -f -
-helm upgrade <release> <chart> --reuse-values \
-  --set secretStoreService.existingSecret=<fullname>-secret-store-key-own
-```
+- **With `helm upgrade`** there is nothing to do: the chart reads the key the install runs with from the cluster and
+  keeps it. If values set a different key, the upgrade stops before it changes anything.
+- **With `helm template` and `kubectl apply`** (or Argo CD), Helm does not read the cluster. Set
+  `secretStoreService.useFormerDefaultKey: true` in your values, and keep it there until the legacy key is dropped. Set
+  it only if you never gave the chart a key; otherwise keep your key in `secretEncryptionKey`. The chart cannot check
+  this without the cluster, and with the wrong key secret-store starts but cannot read the stored values.
 
-The chart then creates no key Secret of its own, and secret-store and its re-encryption Job read the copied one. A
-Secret named by `existingSecret` is not tracked by the chart: after you change it, restart secret-store yourself
-(`kubectl rollout restart`). Then move the stored values to a key of your own with the steps below.
+The former default key is public, so move the stored values to a key of your own with the steps below.
 
 #### Moving to AES-256-GCM and rotating the key
 secret-store images with key ring support also read and write AES-256-GCM values, under keys you can rotate:
@@ -366,8 +361,8 @@ secret-store images with key ring support also read and write AES-256-GCM values
    (dry run by default). The Job exits 1 and logs the failing keys if any value does not.
 3. Write with the new key: `secretStoreService.activeEncryptionKey: k1`.
 4. Rewrite the stored values: `reencryptJob.enabled: true` with `reencryptJob.dryRun: false`. Then disable the Job.
-5. Once no value and no backup you may restore needs it, drop the old key: empty `secretEncryptionKey`, or later
-   remove `k1` from `encryptionKeys` after rotating to `k2` the same way (add `k2`, make it active, run the Job).
+5. Once no value and no backup you may restore needs it, drop the old key: empty `secretEncryptionKey`, set
+   `useFormerDefaultKey: false` and `dropLegacyKey: true`; or later remove `k1` from `encryptionKeys` after rotating to `k2` the same way (add `k2`, make it active, run the Job).
 
 Never remove a key while a stored value or a backup you may restore still uses it: those values become unreadable.
 
