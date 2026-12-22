@@ -18,6 +18,9 @@ spec:
         {{- include "peaka.labels" . | nindent 8 }}
       annotations:
         checksum/config: {{ include (print $.Template.BasePath "/env-configmap.yaml") . | sha256sum }}
+        {{- if not .Values.jwt.existingSecret }}
+        checksum/jwt: {{ include "peaka.jwt.checksum" . }}
+        {{- end }}
     spec:
       imagePullSecrets:
         {{- if .Values.peakaContainerRegistryAccessSecret }}
@@ -103,7 +106,7 @@ spec:
       volumes:
         - name: jwt-rsa-secret
           secret:
-            secretName: {{ include "peaka.fullname" . }}-jwt-rsa-secret
+            secretName: {{ include "peaka.jwt.secretName" . }}
         {{- if eq (include "peaka.customCA.enabled" .) "true" }}
         - name: custom-ca-certs
           configMap:
