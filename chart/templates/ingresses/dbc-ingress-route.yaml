@@ -13,7 +13,8 @@ spec:
   entryPoints:
     - dbc
   routes:
-    - match: PathPrefix(`/`)
+    # Only the Trino client protocol is served on the driver port.
+    - match: PathPrefix(`/v1/statement`) || PathPrefix(`/v1/info`)
       kind: Rule
       priority: 1000
       middlewares:
