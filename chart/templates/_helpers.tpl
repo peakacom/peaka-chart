@@ -511,11 +511,39 @@ it has nothing to write with.
 {{- end -}}
 
 {{/*
-The key the chart ships as its default. It is public (it is in this repository), so the install notes warn while
-an install uses it.
+The key earlier chart versions set by default. It is public. Only installs that already store data under it use it,
+through secretStoreService.useFormerDefaultKey.
 */}}
-{{- define "peaka.secretStore.defaultKey" -}}
+{{- define "peaka.secretStore.formerDefaultKey" -}}
 XXjAe6xLfVWTG5Rf
+{{- end -}}
+
+{{/*
+The legacy key this install runs with now: from the env ConfigMap (chart versions up to 1.1.0-beta.35), else from the
+key Secret of this chart. Empty on a new install, and whenever Helm renders without the cluster (helm template).
+*/}}
+{{- define "peaka.secretStore.liveLegacyKey" -}}
+{{- $configMap := lookup "v1" "ConfigMap" .Release.Namespace (printf "%s-env-config" (include "peaka.fullname" .)) | default dict -}}
+{{- $secret := lookup "v1" "Secret" .Release.Namespace (printf "%s-secret-store-key" (include "peaka.fullname" .)) | default dict -}}
+{{- default (dig "data" "SECRET_STORE_SECRET_KEY" "" $secret | b64dec) (dig "data" "SECRET_STORE_SECRET_KEY" "" $configMap) -}}
+{{- end -}}
+
+{{/*
+The legacy key to deploy: the one in values, else the one the install runs with, else the former default if values ask
+for it. It stays in the Secret until dropLegacyKey, because stored values need it until they are re-encrypted.
+*/}}
+{{- define "peaka.secretStore.legacyKey" -}}
+{{- $values := .Values.secretStoreService -}}
+{{- if $values.secretEncryptionKey -}}
+{{- $values.secretEncryptionKey -}}
+{{- else if not $values.dropLegacyKey -}}
+{{- $live := include "peaka.secretStore.liveLegacyKey" . -}}
+{{- if $live -}}
+{{- $live -}}
+{{- else if $values.useFormerDefaultKey -}}
+{{- include "peaka.secretStore.formerDefaultKey" . -}}
+{{- end -}}
+{{- end -}}
 {{- end -}}
 
 {{- define "peaka.postgresql.fullname" -}}

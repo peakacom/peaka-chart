@@ -2359,11 +2359,18 @@ searchService:
 
 secretStoreService:
   replicaCount: 1
-  # Key (16, 24 or 32 characters) that encrypts the credentials secret-store keeps in its database. The chart puts it
-  # in the Secret <fullname>-secret-store-key, which only secret-store reads. This default is public (it is in this
-  # repository): set your own for a new install. Never change the key of an install that already stores data: the
-  # stored values would become unreadable until they are re-encrypted under the new key.
-  secretEncryptionKey: "XXjAe6xLfVWTG5Rf"
+  # Legacy key (16, 24 or 32 characters) that encrypts the credentials secret-store keeps in its database; the chart
+  # puts it in the Secret <fullname>-secret-store-key, which only secret-store reads. A new install needs this key,
+  # existingSecret, or a key ring (encryptionKeys and activeEncryptionKey). On helm upgrade, leave it empty to keep the
+  # key the install runs with. Never change the key of an install that already stores data: the stored values would
+  # become unreadable.
+  secretEncryptionKey: ""
+  # Only for installs that never set a key and are upgraded with helm template, which cannot read the current key from
+  # the cluster: keeps the public key that chart versions up to 1.1.0-beta.35 set by default. Not for new installs.
+  useFormerDefaultKey: false
+  # Removes the legacy key from the Secret. Set it, with secretEncryptionKey empty, only after reencryptJob has rewritten
+  # every stored value with activeEncryptionKey and no backup you may restore needs the legacy key.
+  dropLegacyKey: false
   # Name of an existing Secret with the key under SECRET_STORE_SECRET_KEY. When set, the chart creates no Secret and
   # secretEncryptionKey is not used.
   existingSecret: ""
@@ -2374,7 +2381,7 @@ secretStoreService:
   encryptionKeys: ""
   # Id from encryptionKeys that new values are written with. Empty: new values keep the legacy format and key.
   # Rotation: add the new key next to the old one, make it active, run reencryptJob, then drop the old key once no
-  # row and no backup you may restore needs it. secretEncryptionKey may be emptied after the same job has run.
+  # row and no backup you may restore needs it. The legacy key goes the same way, with dropLegacyKey.
   activeEncryptionKey: ""
   # One-off Job that rewrites every stored value with the active key (or, with dryRun, only checks and counts them).
   # It gets a new name on every helm upgrade, so leave it disabled after use.

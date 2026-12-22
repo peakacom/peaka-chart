@@ -1,10 +1,8 @@
 {{ include "peaka.chart" . }} deployed!
-{{- if and (not .Values.secretStoreService.existingSecret) (eq (toString .Values.secretStoreService.secretEncryptionKey) (include "peaka.secretStore.defaultKey" .)) }}
+{{- if and (not .Values.secretStoreService.existingSecret) (eq (include "peaka.secretStore.legacyKey" .) (include "peaka.secretStore.formerDefaultKey" .)) }}
 
-WARNING: secretStoreService.secretEncryptionKey is the chart's default, which is public. secret-store encrypts the
-credentials of your data sources with it, so anyone holding a copy of the database can decrypt them. For a new
-install set your own key (16, 24 or 32 characters). An install that already stores data must keep its key until the
-stored values are re-encrypted under a new one.
+NOTE: secret-store uses the key earlier chart versions set by default, which is public. Keep it while stored values
+use it, and move them to a key of your own: see "Moving to AES-256-GCM and rotating the key" in the README.
 {{- end }}
 {{- if .Values.secretStoreService.networkPolicy.enabled }}
 
