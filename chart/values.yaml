@@ -737,8 +737,8 @@ kafkaConnect:
 ## "image" may be a plain name (resolved against imageRegistry / the global
   ## default registry) or a full registry-qualified reference, used as-is.
   ## Unified Peaka Kafka Connect image (Iceberg + MongoDB + Debezium connectors).
-  image: europe-west3-docker.pkg.dev/code2-324814/peaka-service-container-images/peaka-kafka-connect
-  imageTag: v1.0.0-redhat_ubi.2
+  image: europe-west3-docker.pkg.dev/code2-324814/peaka-service-container-images/be-peaka-kafka-connector
+  imageTag: v1.0.6-redhat_ubi
 
   ## Specify a imagePullPolicy
   ## ref: http://kubernetes.io/docs/user-guide/images/#pre-pulling-images
@@ -851,8 +851,8 @@ monitoringKafkaConnect:
 ## "image" may be a plain name (resolved against imageRegistry / the global
   ## default registry) or a full registry-qualified reference, used as-is.
   ## Unified Peaka Kafka Connect image (Iceberg + MongoDB + Debezium connectors).
-  image: peaka-kafka-connect
-  imageTag: v1.0.0-redhat_ubi.2
+  image: be-peaka-kafka-connector
+  imageTag: v1.0.6-redhat_ubi
 
   ## Specify a imagePullPolicy
   ## ref: http://kubernetes.io/docs/user-guide/images/#pre-pulling-images
