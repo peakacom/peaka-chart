@@ -2442,8 +2442,9 @@ secretStoreService:
     # namespace (the install or upgrade then fails with "forbidden").
     enabled: true
     # Namespace whose pods may scrape the metrics port (9090), matched on the label kubernetes.io/metadata.name
-    # that Kubernetes sets on every namespace. Set it to the namespace your monitoring runs in, or "" to allow nobody.
-    metricsNamespace: monitoring
+    # that Kubernetes sets on every namespace. Empty: nobody may. If you scrape secret-store, set it to the namespace
+    # your Prometheus runs in.
+    metricsNamespace: ""
 
 studioApi:
   replicaCount: 1
