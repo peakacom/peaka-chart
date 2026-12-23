@@ -10,6 +10,12 @@ release:
 set:
   # redhat-certified's values.schema.json requires the registry key.
   peakaContainerRegistryAccessSecret.gcpRegistryAuth.password: test-only
+  # CI runs without the subchart archives (chart/charts); these are the subcharts' own defaults.
+  minio.service.port: 9000
+  kafka.service.ports.client: 9092
+  mongodb.service.ports.mongodb: 27017
+  mongodb.tls.enabled: false
+  permify.app.server.http.port: 3476
 tests:
   - it: signs with the configured key pair
     template: templates/jwt-rsa-secret.yaml

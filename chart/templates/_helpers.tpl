@@ -147,8 +147,6 @@ EXPORT_DOWNLOAD_PROXY_ENABLED: {{ .Values.exportDownloadProxy.enabled | default 
 SECRET_STORAGE_SERVICE: http://{{ include "peaka.fullname" . }}-be-secret-store-service.{{ .Release.Namespace }}.svc.cluster.local:80
 
 AUTH_SERVICE_EXTERNAL_ADDRESS: {{ include "peaka.routes.baseServiceUrl" . }}/auth
-FETCH_METADATA_URL: {{ include "peaka.routes.baseServiceUrl" . }}/runtimeapi
-REACT_APP_FETCH_METADATA_URL: {{ include "peaka.routes.baseServiceUrl" . }}/runtimeapi
 DISPATCHER_HOST_NAME: {{ include "peaka.routes.baseServiceUrlNoScheme" . }}/dispatcher
 API_HOST_NAME_PATTERN: "{{ include "peaka.routes.baseUrlNoScheme" . }}/{{ include "peaka.routes.apiPath" . }}/.*"
 STUDIO_HOST: {{ include "peaka.routes.baseUrl" . }}
@@ -248,7 +246,6 @@ DEFAULT_SMTP_SERVER_USERNAME: {{ default "default" .Values.smtpServerUsername }}
 DEFAULT_SMTP_SERVER_PASSWORD: {{ default "default" .Values.smtpServerPassword }}
 DEFAULT_SMTP_TLS_ENABLED: {{ default false .Values.smtpTlsEnabled | quote }}
 
-SECRET_STORE_SECRET_KEY: {{ .Values.secretStoreService.secretEncryptionKey }}
 JWT_RSA_PRIVATE_KEY_PATH: /secrets/jwt/rsa/privatekey.pem
 JWT_RSA_PUBLIC_KEY_PATH: /secrets/jwt/rsa/publickey.pem
 PUBLIC_CERT: /secrets/jwt/rsa/publickey.pem
@@ -546,6 +543,75 @@ partner
 {{- end -}}
 {{- end -}}
 
+{{/*
+Secret-store encryption key. It lives in a Secret, not in the shared env ConfigMap: only secret-store reads it,
+through a secretKeyRef. The Secret is secretStoreService.existingSecret, else the one the chart renders from
+secretStoreService.secretEncryptionKey.
+*/}}
+{{- define "peaka.secretStore.keySecretName" -}}
+{{- default (printf "%s-secret-store-key" (include "peaka.fullname" .)) .Values.secretStoreService.existingSecret -}}
+{{- end -}}
+
+{{/*
+Key env of secret-store and its re-encryption Job. SECRET_STORE_SECRET_KEY (legacy) and SECRET_STORE_KEYS (v2 key
+ring) are optional in the Secret, so an existingSecret may hold either or both; the service refuses to start when
+it has nothing to write with.
+*/}}
+{{- define "peaka.secretStore.keyEnv" -}}
+- name: SECRET_STORE_SECRET_KEY
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "peaka.secretStore.keySecretName" . }}
+      key: SECRET_STORE_SECRET_KEY
+      optional: true
+- name: SECRET_STORE_KEYS
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "peaka.secretStore.keySecretName" . }}
+      key: SECRET_STORE_KEYS
+      optional: true
+{{- with .Values.secretStoreService.activeEncryptionKey }}
+- name: SECRET_STORE_ACTIVE_KEY
+  value: {{ . | quote }}
+{{- end }}
+{{- end -}}
+
+{{/*
+The key earlier chart versions set by default. It is public. Only installs that already store data under it use it,
+through secretStoreService.useFormerDefaultKey.
+*/}}
+{{- define "peaka.secretStore.formerDefaultKey" -}}
+XXjAe6xLfVWTG5Rf
+{{- end -}}
+
+{{/*
+The legacy key this install runs with now: from the env ConfigMap (chart versions up to 1.1.0-beta.35), else from the
+key Secret of this chart. Empty on a new install, and whenever Helm renders without the cluster (helm template).
+*/}}
+{{- define "peaka.secretStore.liveLegacyKey" -}}
+{{- $configMap := lookup "v1" "ConfigMap" .Release.Namespace (printf "%s-env-config" (include "peaka.fullname" .)) | default dict -}}
+{{- $secret := lookup "v1" "Secret" .Release.Namespace (printf "%s-secret-store-key" (include "peaka.fullname" .)) | default dict -}}
+{{- default (dig "data" "SECRET_STORE_SECRET_KEY" "" $secret | b64dec) (dig "data" "SECRET_STORE_SECRET_KEY" "" $configMap) -}}
+{{- end -}}
+
+{{/*
+The legacy key to deploy: the one in values, else the one the install runs with, else the former default if values ask
+for it. It stays in the Secret until dropLegacyKey, because stored values need it until they are re-encrypted.
+*/}}
+{{- define "peaka.secretStore.legacyKey" -}}
+{{- $values := .Values.secretStoreService -}}
+{{- if $values.secretEncryptionKey -}}
+{{- $values.secretEncryptionKey -}}
+{{- else if not $values.dropLegacyKey -}}
+{{- $live := include "peaka.secretStore.liveLegacyKey" . -}}
+{{- if $live -}}
+{{- $live -}}
+{{- else if $values.useFormerDefaultKey -}}
+{{- include "peaka.secretStore.formerDefaultKey" . -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
 {{- define "peaka.postgresql.fullname" -}}
 {{- if .Values.postgresql.enabled -}}
 {{- printf "%s-%s" .Release.Name "postgres" | trunc 63 | trimSuffix "-" -}}
@@ -737,7 +803,7 @@ true
 
 {{/*
 Returns true if custom CA certificates can be imported into a writable
-truststore (Java keytool import, pgcat bundle merge). The import needs an
+truststore (Java keytool import). The import needs an
 emptyDir scratch volume, which hardened clusters block, so it is disabled
 under global.openshiftRestricted. Node services are unaffected: they read
 the pre-concatenated bundle straight from the custom-ca-certs ConfigMap.
@@ -1454,17 +1520,6 @@ Define the peaka.permify.fullname template with .Release.Name and "permify"
 {{- printf "%s-%s" .Release.Name "permify" | trunc 63 | trimSuffix "-" -}}
 {{- end -}}
 
-
-{{/*
-Define the peaka.pgcat.fullname using "peaka.fullname"
-*/}}
-{{- define "peaka.pgcat.fullname" -}}
-{{- printf "%s-pgcat" (include "peaka.fullname" .) -}}
-{{- end -}}
-
-{{- define "peaka.pgcat.port" -}}
-{{- .Values.pgcat.configuration.general.port -}}
-{{- end -}}
 
 {{- define "peaka.dbc.url" -}}
 {{- default .Values.accessUrl.domain .Values.accessUrl.dbcDomain -}}

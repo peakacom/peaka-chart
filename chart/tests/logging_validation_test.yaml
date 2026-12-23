@@ -4,6 +4,8 @@ templates:
 set:
   # redhat-certified's values.schema.json requires the registry key.
   peakaContainerRegistryAccessSecret.gcpRegistryAuth.password: test-only
+  # validate.yaml also checks the secret-store key
+  secretStoreService.existingSecret: my-key
   logging.fluentBit.enabled: true
   logging.openobserve.enabled: true
 tests:
