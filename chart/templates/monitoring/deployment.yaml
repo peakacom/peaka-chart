@@ -18,6 +18,9 @@ spec:
         {{- include "peaka.labels" . | nindent 8 }}
       annotations:
         checksum/config: {{ include (print $.Template.BasePath "/env-configmap.yaml") . | sha256sum }}
+        {{- with include "peaka.redisKafka.annotation" . }}
+        {{- . | nindent 8 }}
+        {{- end }}
     spec:
       imagePullSecrets:
         {{- if .Values.peakaContainerRegistryAccessSecret }}
@@ -40,6 +43,9 @@ spec:
           envFrom:
             - configMapRef:
                 name: {{ include "peaka.fullname" . }}-env-config
+            {{- with include "peaka.redisKafka.envFrom" . }}
+            {{- . | nindent 12 }}
+            {{- end }}
           {{- with .Values.monitoringService.resources }}
           resources:
             {{- toYaml . | nindent 12 }}
@@ -62,6 +68,9 @@ spec:
             {{- toYaml . | nindent 12 }}
           {{- end }}
           volumeMounts:
+            {{- with include "peaka.kafka.clientCert.volumeMount" . }}
+            {{- . | nindent 12 }}
+            {{- end }}
             - mountPath: "/config"
               name: connector-config
             {{- if eq (include "peaka.customCA.enabled" .) "true" }}
@@ -70,6 +79,9 @@ spec:
               readOnly: true
             {{- end }}
       volumes:
+        {{- with include "peaka.kafka.clientCert.volume" . }}
+        {{- . | nindent 8 }}
+        {{- end }}
         - name: connector-config
           configMap:
             name: {{ include "peaka.fullname" . }}-be-monitoring-service

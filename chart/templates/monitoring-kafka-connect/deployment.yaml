@@ -25,8 +25,12 @@ spec:
         app: {{ template "peaka.monitoring-kafka-connect.fullname" . }}
         release: {{ .Release.Name }}
         {{- include "peaka.labels" . | nindent 8 }}
-      {{- if .Values.monitoringKafkaConnect.podAnnotations }}
+      {{- $credentialsAnnotation := include "peaka.redisKafka.annotation" . }}
+      {{- if or .Values.monitoringKafkaConnect.podAnnotations $credentialsAnnotation }}
       annotations:
+      {{- with $credentialsAnnotation }}
+        {{- . | nindent 8 }}
+      {{- end }}
       {{- range $key, $value := .Values.monitoringKafkaConnect.podAnnotations }}
         {{ $key }}: {{ $value | quote }}
       {{- end }}
@@ -53,7 +57,10 @@ spec:
                 fieldRef:
                   fieldPath: status.podIP
             - name: CONNECT_BOOTSTRAP_SERVERS
-              value: {{ printf "%s:%s" (include "peaka.kafka.fullname" . ) (include "peaka.kafka.port" . ) }}
+              value: {{ include "peaka.kafka-connect.bootstrapServers" . }}
+            {{- with include "peaka.kafka-connect.securityEnv" . }}
+            {{- . | nindent 12 }}
+            {{- end }}
             - name: CONNECT_GROUP_ID
               value: {{ template "peaka.monitoring-kafka-connect.groupId" . }}
             - name: CONNECT_CONFIG_STORAGE_TOPIC
@@ -95,7 +102,10 @@ spec:
         {{- end }}
           volumeMounts:
           {{- if .Values.monitoringKafkaConnect.volumeMounts }}
-{{ toYaml .Values.monitoringKafkaConnect.volumeMounts | indent 10 }}
+{{ toYaml .Values.monitoringKafkaConnect.volumeMounts | indent 12 }}
+          {{- end }}
+          {{- with include "peaka.kafka.clientCert.volumeMount" . }}
+            {{- . | nindent 12 }}
           {{- end }}
             {{- if eq (include "peaka.customCA.enabled" .) "true" }}
             - name: custom-ca-truststore
@@ -114,8 +124,11 @@ spec:
         {{- end }}
       volumes:
       {{- if .Values.monitoringKafkaConnect.volumes }}
-{{ toYaml .Values.monitoringKafkaConnect.volumes | trim | indent 6 }}
+{{ toYaml .Values.monitoringKafkaConnect.volumes | trim | indent 8 }}
       {{- end}}
+      {{- with include "peaka.kafka.clientCert.volume" . }}
+        {{- . | nindent 8 }}
+      {{- end }}
       {{- if eq (include "peaka.customCA.enabled" .) "true" }}
         - name: custom-ca-certs
           configMap:

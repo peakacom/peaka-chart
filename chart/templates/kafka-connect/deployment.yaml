@@ -25,13 +25,21 @@ spec:
         app: {{ template "peaka.kafka-connect.fullname" . }}
         release: {{ .Release.Name }}
         {{- include "peaka.labels" . | nindent 8 }}
-      {{- if .Values.kafkaConnect.podAnnotations }}
+      {{- $credentialsAnnotation := include "peaka.redisKafka.annotation" . }}
+      {{- if or .Values.kafkaConnect.podAnnotations $credentialsAnnotation }}
       annotations:
+      {{- with $credentialsAnnotation }}
+        {{- . | nindent 8 }}
+      {{- end }}
       {{- range $key, $value := .Values.kafkaConnect.podAnnotations }}
         {{ $key }}: {{ $value | quote }}
       {{- end }}
       {{- end }}
     spec:
+      {{- if eq (include "peaka.customCA.enabled" .) "true" }}
+      initContainers:
+        {{- include "peaka.customCA.initContainer.java" (dict "image" (include "peaka.image.resolve" (dict "root" . "image" .Values.kafkaConnect.image "registry" .Values.kafkaConnect.imageRegistry "tag" .Values.kafkaConnect.imageTag))) | nindent 8 }}
+      {{- end }}
       containers:
         - name: {{ template "peaka.kafka-connect.fullname" . }}-server
           image: {{ include "peaka.image.resolve" (dict "root" . "image" .Values.kafkaConnect.image "registry" .Values.kafkaConnect.imageRegistry "tag" .Values.kafkaConnect.imageTag) }}
@@ -49,7 +57,15 @@ spec:
                 fieldRef:
                   fieldPath: status.podIP
             - name: BOOTSTRAP_SERVERS
-              value: {{ printf "%s:%s" (include "peaka.kafka.fullname" . ) (include "peaka.kafka.port" . ) }}
+              value: {{ include "peaka.kafka-connect.bootstrapServers" . }}
+            {{- with include "peaka.kafka-connect.securityEnv" . }}
+            {{- . | nindent 12 }}
+            {{- end }}
+            {{- if eq (include "peaka.kafka.sasl.enabled" .) "true" }}
+            {{- /* The image logs every CONNECT_ setting at start, except the ones listed here. Its own list lacks the admin client's login. */}}
+            - name: SENSITIVE_PROPERTIES
+              value: CONNECT_SASL_JAAS_CONFIG,CONNECT_PRODUCER_SASL_JAAS_CONFIG,CONNECT_CONSUMER_SASL_JAAS_CONFIG,CONNECT_ADMIN_SASL_JAAS_CONFIG,CONNECT_SSL_KEYSTORE_PASSWORD,CONNECT_PRODUCER_SSL_KEYSTORE_PASSWORD,CONNECT_CONSUMER_SSL_KEYSTORE_PASSWORD,CONNECT_SSL_TRUSTSTORE_PASSWORD,CONNECT_PRODUCER_SSL_TRUSTSTORE_PASSWORD,CONNECT_CONSUMER_SSL_TRUSTSTORE_PASSWORD,CONNECT_SSL_KEY_PASSWORD,CONNECT_PRODUCER_SSL_KEY_PASSWORD,CONNECT_CONSUMER_SSL_KEY_PASSWORD
+            {{- end }}
             - name: GROUP_ID
               value: {{ template "peaka.kafka-connect.groupId" . }}
             - name: CONFIG_STORAGE_TOPIC
@@ -68,6 +84,10 @@ spec:
             - name: {{ $key | quote }}
               value: {{ $value | quote }}
             {{- end }}
+            {{- if eq (include "peaka.customCA.enabled" .) "true" }}
+            - name: KAFKA_OPTS
+              value: "-Djavax.net.ssl.trustStore=/truststore/cacerts -Djavax.net.ssl.trustStorePassword=changeit"
+            {{- end }}
         {{- if .Values.kafkaConnect.customEnv.CUSTOM_SCRIPT_PATH }}
           command:
             - /bin/bash
@@ -81,18 +101,39 @@ spec:
 {{ toYaml .Values.kafkaConnect.livenessProbe | trim | indent 12 }}
           {{- end }}
         {{- end }}
-          {{- if .Values.kafkaConnect.volumeMounts }}
+          {{- $clientCertMount := include "peaka.kafka.clientCert.volumeMount" . }}
+          {{- if or .Values.kafkaConnect.volumeMounts $clientCertMount (eq (include "peaka.customCA.enabled" .) "true") }}
           volumeMounts:
-{{ toYaml .Values.kafkaConnect.volumeMounts | indent 10 }}
-          {{- end}}
+          {{- with .Values.kafkaConnect.volumeMounts }}
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with $clientCertMount }}
+            {{- . | nindent 12 }}
+          {{- end }}
+          {{- if eq (include "peaka.customCA.enabled" .) "true" }}
+            - name: custom-ca-truststore
+              mountPath: /truststore
+              readOnly: true
+          {{- end }}
+          {{- end }}
       {{- if .Values.kafkaConnect.imagePullSecrets }}
       imagePullSecrets:
 {{ toYaml .Values.kafkaConnect.imagePullSecrets | indent 8 }}
       {{- end }}
       volumes:
       {{- if .Values.kafkaConnect.volumes }}
-{{ toYaml .Values.kafkaConnect.volumes | trim | indent 6 }}
+{{ toYaml .Values.kafkaConnect.volumes | trim | indent 8 }}
       {{- end}}
+      {{- with include "peaka.kafka.clientCert.volume" . }}
+        {{- . | nindent 8 }}
+      {{- end }}
+      {{- if eq (include "peaka.customCA.enabled" .) "true" }}
+        - name: custom-ca-certs
+          configMap:
+            name: {{ include "peaka.fullname" . }}-custom-ca-certs
+        - name: custom-ca-truststore
+          emptyDir: {}
+      {{- end }}
       {{- include "peaka.common.nodeSelector" ( dict "nodeSelector" .Values.kafkaConnect.nodeSelector "global" $.Values.global) | nindent 6 }}
       {{- include "peaka.common.tolerations" ( dict "tolerations" .Values.kafkaConnect.tolerations "global" $.Values.global) | nindent 6 }}
       {{- if .Values.kafkaConnect.affinity }}

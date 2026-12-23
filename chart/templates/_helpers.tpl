@@ -189,10 +189,37 @@ USER_ACTIVATION: DEFAULT_ACTIVE
 ENABLE_TABLE_ACTIVE: "true"
 HUBSPOT_ENABLED: "false"
 
+{{ if .Values.externalRedis.enabled -}}
+REDIS_MODE: {{ .Values.externalRedis.mode | quote }}
+REDIS_TLS_ENABLED: {{ .Values.externalRedis.tls.enabled | quote }}
+{{- if eq .Values.externalRedis.mode "sentinel" }}
+REDIS_SENTINEL_ADDRESSES: {{ join "," .Values.externalRedis.sentinel.addresses | quote }}
+REDIS_SENTINEL_MASTER_NAME: {{ .Values.externalRedis.sentinel.masterName | quote }}
+{{- /* Some services do not start when this variable is missing; its value is not used with Sentinel. */}}
+REDIS_SINGLE_SERVER_HOST_NAME: ""
+{{- else }}
+REDIS_SINGLE_SERVER_ADDRESS: redis://{{ .Values.externalRedis.host }}:{{ .Values.externalRedis.port }}
+REDIS_SINGLE_SERVER_HOST_NAME: {{ .Values.externalRedis.host }}
+REDIS_PORT: {{ .Values.externalRedis.port | quote }}
+{{- end }}
+{{- else -}}
 REDIS_SINGLE_SERVER_ADDRESS: redis://{{ include "peaka.redis-master.fullname" . }}.{{ .Release.Namespace }}.svc.cluster.local:6379
 REDIS_SINGLE_SERVER_HOST_NAME: {{ include "peaka.redis-master.fullname" . }}.{{ .Release.Namespace }}.svc.cluster.local
+{{- end }}
 
+{{ if .Values.externalKafka.enabled -}}
+BOOTSTRAP_ADDRESS: {{ join "," .Values.externalKafka.bootstrapServers | quote }}
+KAFKA_SECURITY_PROTOCOL: {{ .Values.externalKafka.securityProtocol | quote }}
+{{- if eq (include "peaka.kafka.sasl.enabled" .) "true" }}
+KAFKA_SASL_MECHANISM: {{ .Values.externalKafka.sasl.mechanism | quote }}
+{{- end }}
+{{- if eq (include "peaka.kafka.clientCert.enabled" .) "true" }}
+KAFKA_SSL_CLIENT_CERT_PATH: /secrets/kafka-client/tls.crt
+KAFKA_SSL_CLIENT_KEY_PATH: /secrets/kafka-client/tls.key
+{{- end }}
+{{- else -}}
 BOOTSTRAP_ADDRESS: {{ include "peaka.kafka.fullname" . }}.{{ .Release.Namespace }}.svc.cluster.local:{{ include "peaka.kafka.port" . }}
+{{- end }}
 KAFKA_CONNECT_ADDRESS: http://{{ include "peaka.kafka-connect.fullname" . }}.{{ .Release.Namespace }}.svc.cluster.local:8083
 KAFKA_CONNECT_CLUSTER_NAME: {{ include "peaka.kafka-connect.fullname" . }}
 PEAKA_KAFKA_CONNECT_ADDRESS: "http://{{ include "peaka.monitoring-kafka-connect.fullname" . }}.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.monitoringKafkaConnect.servicePort }}"
@@ -862,6 +889,144 @@ Set kafka port
 {{- define "peaka.kafka.port" }}
 {{- default 9092 .Values.kafka.service.ports.client }}
 {{- end }}
+
+{{/*
+Returns true if the external Kafka asks for a user name and password.
+*/}}
+{{- define "peaka.kafka.sasl.enabled" -}}
+{{- if and .Values.externalKafka.enabled (hasPrefix "SASL_" .Values.externalKafka.securityProtocol) -}}
+true
+{{- end -}}
+{{- end -}}
+
+{{/*
+Returns true if a client certificate is presented to the external Kafka (mTLS).
+*/}}
+{{- define "peaka.kafka.clientCert.enabled" -}}
+{{- if and .Values.externalKafka.enabled .Values.externalKafka.clientCertificate.cert -}}
+true
+{{- end -}}
+{{- end -}}
+
+{{/*
+Redis and Kafka user names and passwords, as environment variables of the Peaka services, base64 encoded for the data of
+a Secret. Renders nothing when there are none.
+*/}}
+{{- define "peaka.redisKafka.credentials" -}}
+{{- $env := dict -}}
+{{- with .Values.externalRedis -}}
+{{- if .enabled -}}
+{{- $_ := set $env "REDIS_USERNAME" .username -}}
+{{- $_ := set $env "REDIS_PASSWORD" .password -}}
+{{- if eq .mode "sentinel" -}}
+{{- $_ := set $env "REDIS_SENTINEL_USERNAME" .sentinel.username -}}
+{{- $_ := set $env "REDIS_SENTINEL_PASSWORD" .sentinel.password -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- if eq (include "peaka.kafka.sasl.enabled" .) "true" -}}
+{{- $_ := set $env "KAFKA_SASL_USERNAME" .Values.externalKafka.sasl.username -}}
+{{- $_ := set $env "KAFKA_SASL_PASSWORD" .Values.externalKafka.sasl.password -}}
+{{- end -}}
+{{- range $key, $value := $env }}
+{{- if $value }}
+{{ $key }}: {{ toString $value | b64enc | quote }}
+{{- end }}
+{{- end }}
+{{- end -}}
+
+{{/*
+Pod annotation that restarts the pods when the Redis or Kafka credentials change.
+*/}}
+{{- define "peaka.redisKafka.annotation" -}}
+{{- $credentials := include "peaka.redisKafka.credentials" . -}}
+{{- if eq (include "peaka.kafka.clientCert.enabled" .) "true" -}}
+{{- $credentials = print $credentials (toJson .Values.externalKafka.clientCertificate) -}}
+{{- end -}}
+{{- if $credentials -}}
+checksum/redis-kafka-credentials: {{ $credentials | sha256sum }}
+{{- end -}}
+{{- end -}}
+
+{{/*
+envFrom entry with the Redis and Kafka credentials.
+*/}}
+{{- define "peaka.redisKafka.envFrom" -}}
+{{- if include "peaka.redisKafka.credentials" . -}}
+- secretRef:
+    name: {{ include "peaka.fullname" . }}-redis-kafka-credentials
+{{- end -}}
+{{- end -}}
+
+{{/*
+Volume mount and volume of the Kafka client certificate.
+*/}}
+{{- define "peaka.kafka.clientCert.volumeMount" -}}
+{{- if eq (include "peaka.kafka.clientCert.enabled" .) "true" -}}
+- name: kafka-client-cert
+  mountPath: /secrets/kafka-client
+  readOnly: true
+{{- end -}}
+{{- end -}}
+
+{{- define "peaka.kafka.clientCert.volume" -}}
+{{- if eq (include "peaka.kafka.clientCert.enabled" .) "true" -}}
+- name: kafka-client-cert
+  secret:
+    secretName: {{ include "peaka.fullname" . }}-kafka-client-cert
+{{- end -}}
+{{- end -}}
+
+{{/*
+Broker addresses for the Kafka Connect deployments.
+*/}}
+{{- define "peaka.kafka-connect.bootstrapServers" -}}
+{{- if .Values.externalKafka.enabled -}}
+{{ join "," .Values.externalKafka.bootstrapServers }}
+{{- else -}}
+{{ printf "%s:%s" (include "peaka.kafka.fullname" . ) (include "peaka.kafka.port" . ) }}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Kafka security settings of a Connect worker. The worker does not pass its own settings on to the producers, consumers
+and admin clients of its connectors, so each of them gets the same settings under its own prefix.
+*/}}
+{{- define "peaka.kafka-connect.securityEnv" -}}
+{{- if and .Values.externalKafka.enabled (ne .Values.externalKafka.securityProtocol "PLAINTEXT") -}}
+{{- range $prefix := list "CONNECT" "CONNECT_PRODUCER" "CONNECT_CONSUMER" "CONNECT_ADMIN" }}
+- name: {{ $prefix }}_SECURITY_PROTOCOL
+  value: {{ $.Values.externalKafka.securityProtocol | quote }}
+{{- if eq (include "peaka.kafka.sasl.enabled" $) "true" }}
+- name: {{ $prefix }}_SASL_MECHANISM
+  value: {{ $.Values.externalKafka.sasl.mechanism | quote }}
+- name: {{ $prefix }}_SASL_JAAS_CONFIG
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "peaka.fullname" $ }}-kafka-connect-sasl
+      key: jaas-config
+{{- end }}
+{{- if eq (include "peaka.kafka.clientCert.enabled" $) "true" }}
+- name: {{ $prefix }}_SSL_KEYSTORE_TYPE
+  value: PEM
+- name: {{ $prefix }}_SSL_KEYSTORE_LOCATION
+  value: /secrets/kafka-client/keystore.pem
+{{- end }}
+{{- end }}
+{{- end -}}
+{{- end -}}
+
+{{/*
+The JAAS entry escapes the user name and password for the quoted string it puts them in, then once more for the
+properties file the Connect images write it to.
+*/}}
+{{- define "peaka.kafka-connect.jaasConfig" -}}
+{{- $sasl := .Values.externalKafka.sasl -}}
+{{- $module := ternary "org.apache.kafka.common.security.plain.PlainLoginModule" "org.apache.kafka.common.security.scram.ScramLoginModule" (eq $sasl.mechanism "PLAIN") -}}
+{{- $user := toString $sasl.username | replace "\\" "\\\\" | replace "\"" "\\\"" -}}
+{{- $password := toString $sasl.password | replace "\\" "\\\\" | replace "\"" "\\\"" -}}
+{{- printf "%s required username=\"%s\" password=\"%s\";" $module $user $password | replace "\\" "\\\\" -}}
+{{- end -}}
 
 {{/*
 Set peaka.mongodb.host

@@ -381,6 +381,46 @@ traefik:
 For more information about Traefik's installation parameters, consult the 
 [Traefik Helm Chart](https://github.com/traefik/traefik-helm-chart).
 
+### External Redis and Kafka (optional)
+The chart installs a single Redis and a single Kafka broker without authentication. To use your own servers, disable the
+in-chart one and fill in `externalRedis` or `externalKafka`:
+```yaml
+redis:
+  enabled: false
+externalRedis:
+  enabled: true
+  mode: sentinel            # or single, with host and port
+  sentinel:
+    addresses: ["sentinel-1.example.com:26379", "sentinel-2.example.com:26379"]
+    masterName: mymaster
+    password: <password of the Sentinels, if they have one>
+  password: <password of Redis>
+  tls:
+    enabled: true
+
+kafka:
+  enabled: false
+externalKafka:
+  enabled: true
+  bootstrapServers: ["kafka-1.example.com:9093", "kafka-2.example.com:9093"]
+  securityProtocol: SASL_SSL
+  sasl:
+    mechanism: SCRAM-SHA-512
+    username: peaka
+    password: <password>
+```
+- Redis works as a single server or with Sentinel, with a password or an ACL user, with or without TLS. Redis Cluster is
+  not supported.
+- Kafka works with `PLAINTEXT`, `SSL`, `SASL_PLAINTEXT` and `SASL_SSL`, the SASL mechanisms `PLAIN`, `SCRAM-SHA-256` and
+  `SCRAM-SHA-512`, and client certificates (`externalKafka.clientCertificate`). Kerberos and OAuth are not supported.
+- Put the certificate authority of a TLS server into `global.customCACertificates`, unless a public one signed it.
+- User names and passwords are kept in Kubernetes Secrets. A change restarts the services that use them.
+- Peaka creates its own topics, so the Kafka user must be allowed to create, describe, read and write topics and to use
+  consumer groups. The topics of Kafka Connect get one replica; for more, raise the three
+  `*.storage.replication.factor` settings in `monitoringKafkaConnect.configurationOverrides` (and in `kafkaConnect` if you
+  use CDC) before the first install.
+- The data in the in-chart Redis and Kafka is not copied to your servers.
+
 ### Log Collection (optional)
 The chart can collect the logs of every container in the release namespace with
 [Fluent Bit](https://fluentbit.io) and store them in a bundled [OpenObserve](https://openobserve.ai)
