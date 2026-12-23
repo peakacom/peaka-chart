@@ -122,8 +122,8 @@ Back up Postgres. The upgrade migrates the databases, and `helm rollback` does n
     | grep -oE 'image: *"?[^" ]+' | sed -E 's/image: *"?//' | sort -u
   ```
 - The chart creates a NetworkPolicy for secret-store. The account that deploys must be allowed to create one, or set
-  `secretStoreService.networkPolicy.enabled: false`. If a workload of yours calls secret-store directly, see
-  [Network policy](#network-policy).
+  `secretStoreService.networkPolicy.enabled: false`. If a workload of yours calls secret-store directly
+  or scrapes its metrics, see [Network policy](#network-policy).
 - The memory limit of the flow-utilities sidecar in be-data-cache and be-workflow-worker-express goes from 512Mi to
   2560Mi. Check a ResourceQuota or LimitRange against it.
 - The bundled Postgres image moves to a newer 16 patch release on the same UBI 9 base; its data stays in place.
@@ -416,10 +416,10 @@ Never remove a key while a stored value or a backup you may restore still uses i
 ### Network policy
 `secretStoreService.networkPolicy.enabled` (default `true`) creates a NetworkPolicy that lets only the services that
 call secret-store (auth, email, search, token and studio-api of this release, in the same namespace) reach its port
-8080. The metrics port 9090 is open to pods of the namespace named in
-`secretStoreService.networkPolicy.metricsNamespace` (default
-`openshift-user-workload-monitoring`, `""` for none); kubelet probes are not
-affected. The policy only takes effect when the cluster's CNI enforces NetworkPolicy (for example Calico, Cilium,
+8080. The metrics port 9090 is closed by default. If you scrape secret-store, set
+`secretStoreService.networkPolicy.metricsNamespace` to the namespace your Prometheus runs in (on OpenShift, user
+workload monitoring runs in `openshift-user-workload-monitoring`). Kubelet probes are not affected.
+The policy only takes effect when the cluster's CNI enforces NetworkPolicy (for example Calico, Cilium,
 GKE Dataplane V2, OpenShift OVN-Kubernetes, EKS with network policy enabled). On a CNI that does not, such as plain
 flannel, the object is stored and has no effect.
 
