@@ -163,6 +163,16 @@ kubectl delete -n peaka --ignore-not-found \
 ```
 Also remove `pgcat:` and `runtimeApi:` from your values file.
 
+metadata-service no longer has a volume, its image carries the connector definitions. The chart kept the old claim on
+purpose, so delete it by hand once metadata-service is ready; nothing in it is needed:
+```shell
+kubectl delete -n peaka --ignore-not-found pvc/<fullname>-data-be-metadata-service
+```
+`helm rollback` to a version with the volume fails with `no PersistentVolumeClaim with the name ... found` while the old
+claim is still there. Also remove `metadataService.initContainer` and `metadataService.persistence` from your values
+file, and raise `metadataService.replicaCount` only after this upgrade: during it, a second pod of the old version would
+empty the volume the first one reads.
+
 #### 7. Check the install
 - All pods are ready: `kubectl get pods -n peaka`.
 - secret-store can read what it stored. It starts even with a wrong key, so check it: open an existing connection in
