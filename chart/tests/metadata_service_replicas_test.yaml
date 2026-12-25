@@ -1,0 +1,89 @@
+# Run from the repo root: helm unittest chart
+suite: metadata-service without a volume
+templates:
+  - templates/metadata/deployment.yaml
+  - templates/metadata/pdb.yaml
+  - templates/env-configmap.yaml
+release:
+  name: peaka
+  namespace: peaka
+set:
+  # redhat-certified's values.schema.json requires the registry key.
+  peakaContainerRegistryAccessSecret.gcpRegistryAuth.password: test-only
+  # CI runs without the subchart archives (chart/charts); these are the subcharts' own defaults.
+  minio.service.port: 9000
+  kafka.service.ports.client: 9092
+  mongodb.service.ports.mongodb: 27017
+  mongodb.tls.enabled: false
+  permify.app.server.http.port: 3476
+tests:
+  - it: runs one pod with a rolling update and no volume by default
+    asserts:
+      - notExists:
+          path: spec.strategy
+        template: templates/metadata/deployment.yaml
+      - notExists:
+          path: spec.template.spec.initContainers
+        template: templates/metadata/deployment.yaml
+      - notExists:
+          path: spec.template.spec.volumes
+        template: templates/metadata/deployment.yaml
+      - notExists:
+          path: spec.template.spec.containers[0].volumeMounts
+        template: templates/metadata/deployment.yaml
+      - notExists:
+          path: spec.template.spec.affinity
+        template: templates/metadata/deployment.yaml
+      - hasDocuments:
+          count: 0
+        template: templates/metadata/pdb.yaml
+
+  - it: spreads the pods and limits evictions with two replicas
+    set:
+      metadataService.replicaCount: 2
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 2
+        template: templates/metadata/deployment.yaml
+      - equal:
+          path: spec.template.spec.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[0].podAffinityTerm.labelSelector.matchLabels
+          value:
+            app.kubernetes.io/name: peaka-be-metadata-service
+            app.kubernetes.io/instance: peaka
+        template: templates/metadata/deployment.yaml
+      - equal:
+          path: spec.maxUnavailable
+          value: 1
+        template: templates/metadata/pdb.yaml
+
+  - it: keeps the affinity that is set
+    set:
+      metadataService.replicaCount: 2
+      metadataService.affinity:
+        nodeAffinity: {}
+    asserts:
+      - equal:
+          path: spec.template.spec.affinity
+          value:
+            nodeAffinity: {}
+        template: templates/metadata/deployment.yaml
+
+  - it: still imports the custom CA
+    set:
+      global.customCACertificates:
+        - name: test-ca
+          cert: PEM
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.initContainers
+          count: 1
+        template: templates/metadata/deployment.yaml
+      - lengthEqual:
+          path: spec.template.spec.volumes
+          count: 2
+        template: templates/metadata/deployment.yaml
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts[0].name
+          value: custom-ca-truststore
+        template: templates/metadata/deployment.yaml

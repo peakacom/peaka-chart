@@ -2265,16 +2265,13 @@ mcpServer:
     timeoutSeconds: 5
 
 metadataService:
+  # With more than one replica the pods are spread over the nodes unless affinity is set, and get a PodDisruptionBudget.
+  # Needs a be-metadata-service image that carries the connector definitions: v1.0.4 and older answer without actions.
   replicaCount: 1
   image:
     name: be-metadata-service
-    tag: v1.0.4-redhat_ubi
+    tag: v1.0.5-onprem-redhat_ubi
     imagePullPolicy: IfNotPresent
-  initContainer:
-    image:
-      name: be-metadata-connector
-      tag: v1.0.2-redhat_ubi
-      imagePullPolicy: IfNotPresent
   resources:
     requests:
       cpu: 250m
@@ -2286,12 +2283,6 @@ metadataService:
   affinity: {}
   # Readiness gates on these health contributors (see other services for notes).
   readinessHealthGroup: "readinessState,r2dbc"
-  persistence:
-    annotations:
-      helm.sh/resource-policy: keep
-    labels: {}
-    size: 2Gi
-    storageClass: ""
   # Liveness hits the dependency-free availability probe so a dependency outage
   # (db/redis/etc.) takes the pod out of traffic via readiness, not a restart.
   # Startup gate: give the app time to come up before liveness/readiness

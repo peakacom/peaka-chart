@@ -6,12 +6,6 @@ metadata:
     app.kubernetes.io/name: {{ include "peaka.fullname" . }}-be-metadata-service
     {{- include "peaka.labels" . | nindent 4 }}
 spec:
-  # The metadata volume is a ReadWriteOnce PVC: with the default
-  # RollingUpdate strategy the new pod cannot attach the volume while the
-  # old pod still holds it (Multi-Attach error on multi-node clusters) and
-  # the rollout hangs. Same fix as trino-coordinator.
-  strategy:
-    type: "Recreate"
   replicas: {{ .Values.metadataService.replicaCount }}
   selector:
     matchLabels:
@@ -32,31 +26,10 @@ spec:
         {{- range $_, $secret := .Values.imagePullSecrets }}
         - name: {{ $secret }}
         {{- end }}
+      {{- if eq (include "peaka.customCA.importEnabled" .) "true" }}
       initContainers:
-        - name: copy-metadata
-          image: {{ default (include "peaka.image.registry" .) .Values.metadataService.initContainer.image.registry }}/{{ .Values.metadataService.initContainer.image.name }}:{{ .Values.metadataService.initContainer.image.tag }}
-          imagePullPolicy: {{ default "IfNotPresent" .Values.metadataService.initContainer.image.imagePullPolicy }}
-          volumeMounts:
-            - name: metadata-volume
-              mountPath: /metadata
-              readOnly: false
-          command:
-            - sh
-            - -c
-            - |
-              echo "Creating required directories in the metadata volume ..."
-
-              # delete a directory if it exists and create it in either case
-              dir="/metadata/connector"; [ -d "$dir" ] && rm -rf "$dir"; mkdir "$dir"
-              dir="/metadata/development"; [ -d "$dir" ] && rm -rf "$dir"; mkdir "$dir"
-
-              echo "Copying contents of the metadata-connector to /metadata/connector..."
-
-              cp -R /app/. /metadata/connector
-
-        {{- if eq (include "peaka.customCA.importEnabled" .) "true" }}
         {{- include "peaka.customCA.initContainer.java" (dict "image" (printf "%s/%s:%s" (default (include "peaka.image.registry" .) .Values.metadataService.image.registry) .Values.metadataService.image.name .Values.metadataService.image.tag)) | nindent 8 }}
-        {{- end }}
+      {{- end }}
       containers:
         - name: metadata-service
           image: {{ default (include "peaka.image.registry" .) .Values.metadataService.image.registry }}/{{ .Values.metadataService.image.name }}:{{ .Values.metadataService.image.tag }}
@@ -67,15 +40,12 @@ spec:
           envFrom:
             - configMapRef:
                 name: {{ include "peaka.fullname" . }}-env-config
+          {{- if eq (include "peaka.customCA.javaEnabled" .) "true" }}
           volumeMounts:
-            - name: metadata-volume
-              mountPath: /metadata
-              readOnly: false
-            {{- if eq (include "peaka.customCA.javaEnabled" .) "true" }}
             - name: custom-ca-truststore
               mountPath: /truststore
               readOnly: true
-            {{- end }}
+          {{- end }}
           {{- with .Values.metadataService.resources }}
           resources:
             {{- toYaml . | nindent 12 }}
@@ -97,10 +67,8 @@ spec:
           readinessProbe:
             {{- toYaml . | nindent 12 }}
           {{- end }}
+      {{- if eq (include "peaka.customCA.javaEnabled" .) "true" }}
       volumes:
-        - name: metadata-volume
-          persistentVolumeClaim:
-            claimName: {{ include "peaka.fullname" . }}-data-be-metadata-service
         {{- if eq (include "peaka.customCA.importEnabled" .) "true" }}
         - name: custom-ca-certs
           configMap:
@@ -114,6 +82,7 @@ spec:
           secret:
             secretName: {{ include "peaka.fullname" . }}-custom-ca-java-truststore
         {{- end }}
+      {{- end }}
       {{- if .Values.metadataService.terminationGracePeriodSeconds }}
       terminationGracePeriodSeconds: {{ .Values.metadataService.terminationGracePeriodSeconds }}
       {{- end }}
@@ -121,5 +90,18 @@ spec:
       {{- with .Values.metadataService.affinity }}
       affinity:
       {{- toYaml . | nindent 8 }}
+      {{- else }}
+      {{- if gt (int .Values.metadataService.replicaCount) 1 }}
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels:
+                    app.kubernetes.io/name: {{ include "peaka.fullname" . }}-be-metadata-service
+                    {{- include "peaka.selectorLabels" . | nindent 20 }}
+      {{- end }}
       {{- end }}
       {{- include "peaka.common.tolerations" ( dict "tolerations" .Values.metadataService.tolerations "global" $.Values.global) | nindent 6 }}
