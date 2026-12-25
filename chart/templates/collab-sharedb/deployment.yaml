@@ -50,6 +50,12 @@ spec:
           envFrom:
             - configMapRef:
                 name: {{ include "peaka.fullname" . }}-env-config
+          {{- if gt (int .Values.collabSharedb.replicaCount) 1 }}
+          env:
+            # The pods send each other the document changes over Redis.
+            - name: SHAREDB_REDIS_PUBSUB_ENABLED
+              value: "true"
+          {{- end }}
           {{- with .Values.collabSharedb.startupProbe }}
           startupProbe:
             {{- toYaml . | nindent 12 }}
@@ -84,5 +90,18 @@ spec:
       {{- with .Values.collabSharedb.affinity }}
       affinity:
         {{- toYaml . | nindent 8 }}
+      {{- else }}
+      {{- if gt (int .Values.collabSharedb.replicaCount) 1 }}
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels:
+                    app.kubernetes.io/name: {{ include "peaka.fullname" . }}-be-collab-sharedb
+                    {{- include "peaka.selectorLabels" . | nindent 20 }}
+      {{- end }}
       {{- end }}
       {{- include "peaka.common.tolerations" ( dict "tolerations" .Values.collabSharedb.tolerations "global" $.Values.global) | nindent 6 }}

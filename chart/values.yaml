@@ -1898,10 +1898,13 @@ cloudGateway:
     timeoutSeconds: 5
 
 collabSharedb:
+  # With more than one replica the pods exchange document changes over Redis, are spread over the nodes unless affinity
+  # is set, and get a PodDisruptionBudget. Needs be-collab-sharedb v1.0.6 or later:
+  # with an older one, users on different pods do not see each other's changes and overwrite them.
   replicaCount: 1
   image:
     name: be-collab-sharedb
-    tag: v1.0.4-redhat_ubi
+    tag: v1.0.6-redhat_ubi
     imagePullPolicy: IfNotPresent
   resources:
     requests:
