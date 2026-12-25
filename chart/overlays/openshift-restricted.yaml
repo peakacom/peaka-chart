@@ -10,9 +10,10 @@
 #   helm upgrade --install peaka <chart> -f overlays/openshift-restricted.yaml [...]
 #
 # What the flag switches inside the templates (global.openshiftRestricted):
-#   - scratch emptyDirs -> PVCs/volumeClaimTemplates (trino-var, traefik tmp,
+#   - scratch emptyDirs -> PVCs/volumeClaimTemplates (trino-var,
 #     redis tmp-conf, kafka config/tmp/secret-config)
-#   - Deployment strategy Recreate where an RWO PVC forces it (trino, traefik)
+#   - Deployment strategy Recreate where an RWO PVC forces it (trino)
+#   - traefik runs without its data and tmp volumes: it writes to neither
 #   - subchart seccompProfile fields stripped (the cluster injects its own)
 #
 # What this file additionally sets (values-level):
@@ -62,7 +63,33 @@ traefik:
   serviceAccount:
     # traefik uses an existing SA whenever "name" is set (no create key upstream).
     name: default
-  # data volume: emptyDir is blocked -> PVC (the subchart's pvc.yaml).
-  persistence:
+  # Settings for more than one pod; set traefik.deployment.replicas to 2 to use them.
+  podDisruptionBudget:
     enabled: true
-    size: 256Mi
+    maxUnavailable: 1
+  affinity:
+    podAntiAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          podAffinityTerm:
+            topologyKey: kubernetes.io/hostname
+            labelSelector:
+              matchLabels:
+                app.kubernetes.io/name: '{{ template "traefik.name" . }}'
+                app.kubernetes.io/instance: '{{ .Release.Name }}-{{ .Release.Namespace }}'
+  deployment:
+    # Longer than requestAcceptGraceTimeout + graceTimeOut below.
+    terminationGracePeriodSeconds: 330
+  # A stopping pod takes new requests for 10 s, until the router stops sending them, and then gives running requests
+  # up to 300 s, the timeout of the Peaka Route. Traefik's defaults refuse new requests at once and cut running ones
+  # after 10 s.
+  ports:
+    web:
+      transport: &traefikTransport
+        lifeCycle:
+          requestAcceptGraceTimeout: 10s
+          graceTimeOut: 300s
+    websecure:
+      transport: *traefikTransport
+    dbc:
+      transport: *traefikTransport
