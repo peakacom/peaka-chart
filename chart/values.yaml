@@ -2315,7 +2315,12 @@ scheduledFlowRunner:
     timeoutSeconds: 5
 
 searchService:
+  # More than one replica needs a be-search-service image that keeps the running AI chats in Redis; with an older one a
+  # chat cannot be stopped or followed from the other pod. The pods are spread over the nodes unless affinity is set,
+  # and get a PodDisruptionBudget.
   replicaCount: 1
+  # A closing pod finishes its running AI chats first, for up to 30 seconds less than this.
+  terminationGracePeriodSeconds: 360
   image:
     name: be-search-service
     tag: v1.0.22

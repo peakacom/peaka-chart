@@ -6,7 +6,7 @@ metadata:
     app.kubernetes.io/name: {{ include "peaka.fullname" . }}-be-search-service
     {{- include "peaka.labels" . | nindent 4 }}
 spec:
-  replicas: {{ .Values.workflowHistory.replicaCount }}
+  replicas: {{ .Values.searchService.replicaCount }}
   selector:
     matchLabels:
       app.kubernetes.io/name: {{ include "peaka.fullname" . }}-be-search-service
@@ -42,10 +42,17 @@ spec:
           envFrom:
             - configMapRef:
                 name: {{ include "peaka.fullname" . }}-env-config
-          {{- if .Values.searchService.allowInsecureTls }}
+          {{- if or .Values.searchService.allowInsecureTls .Values.searchService.terminationGracePeriodSeconds }}
           env:
+            {{- if .Values.searchService.allowInsecureTls }}
             - name: ALLOW_INSECURE_TLS
               value: "true"
+            {{- end }}
+            {{- with .Values.searchService.terminationGracePeriodSeconds }}
+            # The rest of the grace period closes the Kafka consumers, the queues and the databases.
+            - name: AI_RUN_SHUTDOWN_WAIT_SECONDS
+              value: {{ max 0 (sub (int .) 30) | quote }}
+            {{- end }}
           {{- end }}
           {{- with .Values.searchService.resources }}
           resources:
@@ -84,5 +91,18 @@ spec:
       {{- with .Values.searchService.affinity }}
       affinity:
       {{- toYaml . | nindent 8 }}
+      {{- else }}
+      {{- if gt (int .Values.searchService.replicaCount) 1 }}
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels:
+                    app.kubernetes.io/name: {{ include "peaka.fullname" . }}-be-search-service
+                    {{- include "peaka.selectorLabels" . | nindent 20 }}
+      {{- end }}
       {{- end }}
       {{- include "peaka.common.tolerations" ( dict "tolerations" .Values.searchService.tolerations "global" $.Values.global) | nindent 6 }}
