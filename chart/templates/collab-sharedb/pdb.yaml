@@ -1,0 +1,15 @@
+{{- if gt (int .Values.collabSharedb.replicaCount) 1 }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "peaka.fullname" . }}-be-collab-sharedb
+  labels:
+    app.kubernetes.io/name: {{ include "peaka.fullname" . }}-be-collab-sharedb
+    {{- include "peaka.labels" . | nindent 4 }}
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "peaka.fullname" . }}-be-collab-sharedb
+      {{- include "peaka.selectorLabels" . | nindent 6 }}
+{{- end }}
