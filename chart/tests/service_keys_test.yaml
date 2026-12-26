@@ -1,0 +1,65 @@
+# Run from the repo root: helm unittest chart
+suite: service keys
+templates:
+  - templates/service-keys-secret.yaml
+release:
+  name: peaka
+  namespace: peaka
+tests:
+  - it: makes both keys when none is given
+    asserts:
+      - isKind:
+          of: Secret
+      - equal:
+          path: metadata.name
+          value: peaka-service-keys
+      - matchRegex:
+          path: data.GOVERNANCE_RANDOM_HASH_KEY
+          pattern: ^[A-Za-z0-9]{48}$
+          decodeBase64: true
+      - matchRegex:
+          path: data.PREPARED_STATEMENT_SIGNING_KEY
+          pattern: ^[A-Za-z0-9]{48}$
+          decodeBase64: true
+  - it: keeps the keys the install runs with
+    kubernetesProvider: &running
+      scheme:
+        v1/Secret:
+          gvr:
+            version: v1
+            resource: secrets
+          namespaced: true
+      objects:
+        - apiVersion: v1
+          kind: Secret
+          metadata:
+            name: peaka-service-keys
+            namespace: peaka
+          data:
+            GOVERNANCE_RANDOM_HASH_KEY: cnVubmluZy1oYXNo
+            PREPARED_STATEMENT_SIGNING_KEY: cnVubmluZy1zaWdu
+    asserts:
+      - equal:
+          path: data.GOVERNANCE_RANDOM_HASH_KEY
+          value: cnVubmluZy1oYXNo
+      - equal:
+          path: data.PREPARED_STATEMENT_SIGNING_KEY
+          value: cnVubmluZy1zaWdu
+  - it: takes a key from values over the running one, and leaves the other
+    kubernetesProvider: *running
+    set:
+      serviceKeys.governanceRandomHashKey: from-values
+    asserts:
+      - equal:
+          path: data.GOVERNANCE_RANDOM_HASH_KEY
+          value: from-values
+          decodeBase64: true
+      - equal:
+          path: data.PREPARED_STATEMENT_SIGNING_KEY
+          value: cnVubmluZy1zaWdu
+  - it: creates no Secret with existingSecret
+    set:
+      serviceKeys.existingSecret: my-keys
+    asserts:
+      - hasDocuments:
+          count: 0

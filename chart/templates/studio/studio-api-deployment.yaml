@@ -21,6 +21,9 @@ spec:
         {{- if not .Values.jwt.existingSecret }}
         checksum/jwt: {{ include "peaka.jwt.checksum" . }}
         {{- end }}
+        {{- with include "peaka.serviceKeys.checksum" . }}
+        checksum/service-keys: {{ . }}
+        {{- end }}
     spec:
       imagePullSecrets:
         {{- if .Values.peakaContainerRegistryAccessSecret }}
@@ -71,6 +74,7 @@ spec:
                 secretKeyRef:
                   name: {{ include "peaka.fullname" . }}-studio-predefined-users-secret
                   key: predefined-users.json
+            {{- include "peaka.serviceKeys.env" (dict "root" $ "key" "GOVERNANCE_RANDOM_HASH_KEY") | nindent 12 }}
             {{- with .Values.studioApi.readinessHealthGroup }}
             - name: MANAGEMENT_ENDPOINT_HEALTH_GROUP_READINESS_INCLUDE
               value: {{ . | quote }}

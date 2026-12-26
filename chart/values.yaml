@@ -2562,6 +2562,23 @@ searchService:
     periodSeconds: 5
     timeoutSeconds: 5
 
+# Keys of this installation that studio-api and data-rest sign and hash with. Leave them empty: the chart makes random
+# ones at the first install, in the Secret <fullname>-service-keys, and keeps them on helm upgrade. No stored data depends
+# on them. A changed key only breaks what is open at that moment: running queries, and prepared statements of connected
+# database drivers, which have to be run or prepared again.
+# Renders without cluster access (Argo CD, helm template) cannot see that Secret and make new keys each time: set the keys
+# here, or existingSecret.
+serviceKeys:
+  # Name of an existing Secret with both keys below, under GOVERNANCE_RANDOM_HASH_KEY and PREPARED_STATEMENT_SIGNING_KEY.
+  # When set, the chart creates no Secret. Restart studio-api and data-rest yourself after you change it.
+  existingSecret: ""
+  # studio-api: makes the salt of the Random hash mask. Without it a studio-api that has this mask refuses the reads that
+  # need it. Use a long random value, e.g. openssl rand -hex 32.
+  governanceRandomHashKey: ""
+  # data-rest: signs what a database driver sends back during a query. Without it data-rest signs with a key it derives
+  # from the object store's secret key.
+  preparedStatementSigningKey: ""
+
 secretStoreService:
   replicaCount: 1
   # Legacy key (16, 24 or 32 characters) that encrypts the credentials secret-store keeps in its database; the chart
