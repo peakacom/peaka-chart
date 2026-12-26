@@ -1,0 +1,68 @@
+# Run from the repo root: helm unittest chart
+suite: service keys reach only the service that uses them
+templates:
+  - templates/data-rest/deployment.yaml
+  - templates/studio/studio-api-deployment.yaml
+  - templates/env-configmap.yaml
+release:
+  name: peaka
+  namespace: peaka
+set:
+  # CI runs without the subchart archives (chart/charts); these are the subcharts' own defaults.
+  minio.service.port: 9000
+  kafka.service.ports.client: 9092
+  mongodb.service.ports.mongodb: 27017
+  mongodb.tls.enabled: false
+  permify.app.server.http.port: 3476
+  jwt.existingSecret: my-jwt
+  # redhat-certified's values.schema.json requires the registry key.
+  peakaContainerRegistryAccessSecret.gcpRegistryAuth.password: test-only
+tests:
+  - it: data-rest gets the signing key only
+    template: templates/data-rest/deployment.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PREPARED_STATEMENT_SIGNING_KEY
+            valueFrom:
+              secretKeyRef:
+                name: peaka-service-keys
+                key: PREPARED_STATEMENT_SIGNING_KEY
+      - notMatchRegexRaw:
+          pattern: GOVERNANCE_RANDOM_HASH_KEY
+      - notExists:
+          path: spec.template.metadata.annotations["checksum/service-keys"]
+  - it: studio-api gets the hash key only
+    template: templates/studio/studio-api-deployment.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: GOVERNANCE_RANDOM_HASH_KEY
+            valueFrom:
+              secretKeyRef:
+                name: peaka-service-keys
+                key: GOVERNANCE_RANDOM_HASH_KEY
+      - notMatchRegexRaw:
+          pattern: PREPARED_STATEMENT_SIGNING_KEY
+  - it: both restart when a key in values changes
+    templates:
+      - templates/data-rest/deployment.yaml
+      - templates/studio/studio-api-deployment.yaml
+    set:
+      serviceKeys.preparedStatementSigningKey: from-values
+    asserts:
+      - exists:
+          path: spec.template.metadata.annotations["checksum/service-keys"]
+  - it: both read an existingSecret, without a checksum
+    template: templates/data-rest/deployment.yaml
+    set:
+      serviceKeys.existingSecret: my-keys
+      serviceKeys.preparedStatementSigningKey: ignored
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env[0].valueFrom.secretKeyRef.name
+          value: my-keys
+      - notExists:
+          path: spec.template.metadata.annotations["checksum/service-keys"]

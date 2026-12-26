@@ -75,6 +75,7 @@ otherwise `<release>-peaka`.
 |---|---|
 | [JWT key pair is required](#1-jwt-key-pair) | Installs that never set `jwt.privateKey` and `jwt.publicKey` |
 | [Secret-store key has no default](#2-secret-store-key) | Installs that never set a key **and** deploy with `helm template` or Argo CD |
+| [Service keys are new](#service-keys) | Installs that deploy with `helm template` or Argo CD: set the keys, or they change with every render |
 | [New images](#4-images-permissions-and-memory) | Installs that mirror images to their own registry |
 | [be-runtime-api and pgcat are gone](#6-remove-what-the-chart-no-longer-has) | Callers of `/service/runtimeapi`; installs that deploy with `kubectl apply` |
 | [Fewer public paths](#5-public-paths) | Anything outside the cluster that calls the paths listed there |
@@ -376,6 +377,23 @@ Security notes:
   and gets a namespaced Role (read pods), no cluster-wide access.
 - For air-gapped installs, mirror `cr.fluentbit.io/fluent/fluent-bit` and `o2cr.ai/openobserve/openobserve`
   and set `logging.fluentBit.image` / `logging.openobserve.image` to the mirrored names.
+
+### Service keys
+studio-api and data-rest each sign or hash with a key of the installation. The chart keeps both in the Secret
+`<fullname>-service-keys`, and each service gets only its own:
+
+| Key | Service | Without it |
+|---|---|---|
+| `GOVERNANCE_RANDOM_HASH_KEY` | studio-api, the salt of the Random hash mask | versions with this mask refuse the reads that need it |
+| `PREPARED_STATEMENT_SIGNING_KEY` | data-rest, what a database driver sends back during a query | it uses a key derived from the object store's secret key |
+
+With `helm install` and `helm upgrade` there is nothing to do: the chart makes random keys once and keeps them. With
+`helm template` or Argo CD it cannot see the Secret and would make new keys with every render, so set
+`serviceKeys.governanceRandomHashKey` and `serviceKeys.preparedStatementSigningKey` (for example with
+`openssl rand -hex 32`), or name a Secret of your own that has both in `serviceKeys.existingSecret`.
+
+No stored data depends on these keys. Changing one breaks only what is open at that moment: running queries, and
+prepared statements of connected database drivers.
 
 ### Secret-store encryption key
 secret-store encrypts the credentials of your data sources with an AES key before it writes them to the database.

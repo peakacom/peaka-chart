@@ -543,6 +543,29 @@ partner
 {{- end -}}
 {{- end -}}
 
+{{/* Secret with the keys studio-api and data-rest sign and hash with. */}}
+{{- define "peaka.serviceKeys.secretName" -}}
+{{- default (printf "%s-service-keys" (include "peaka.fullname" .)) .Values.serviceKeys.existingSecret -}}
+{{- end -}}
+
+{{/* One of those keys as env. Only the service that uses a key gets it. Call with (dict "root" $ "key" "<name>"). */}}
+{{- define "peaka.serviceKeys.env" -}}
+- name: {{ .key }}
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "peaka.serviceKeys.secretName" .root }}
+      key: {{ .key }}
+{{- end -}}
+
+{{/* Changes with the keys from values, so the two services restart; empty while the chart makes them. */}}
+{{- define "peaka.serviceKeys.checksum" -}}
+{{- with .Values.serviceKeys -}}
+{{- if and (not .existingSecret) (or .governanceRandomHashKey .preparedStatementSigningKey) -}}
+{{- printf "%s\n%s" .governanceRandomHashKey .preparedStatementSigningKey | sha256sum -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
 {{/*
 Secret-store encryption key. It lives in a Secret, not in the shared env ConfigMap: only secret-store reads it,
 through a secretKeyRef. The Secret is secretStoreService.existingSecret, else the one the chart renders from
