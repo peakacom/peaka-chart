@@ -1,0 +1,46 @@
+# Run from the repo root: helm unittest chart
+suite: default organization
+templates:
+  - templates/studio/studio-api-deployment.yaml
+  - templates/env-configmap.yaml
+release:
+  name: peaka
+  namespace: peaka
+set:
+  # The redhat-certified schema requires the registry key; harmless here.
+  peakaContainerRegistryAccessSecret.gcpRegistryAuth.password: test-only
+  # CI runs without the subchart archives (chart/charts); these are the subcharts' own defaults.
+  minio.service.port: 9000
+  kafka.service.ports.client: 9092
+  mongodb.service.ports.mongodb: 27017
+  mongodb.tls.enabled: false
+  permify.app.server.http.port: 3476
+  jwt.existingSecret: my-jwt
+tests:
+  - it: is left out by default
+    template: templates/studio/studio-api-deployment.yaml
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DEFAULT_ORGANIZATION_ID
+          any: true
+
+  - it: is given to studio-api
+    template: templates/studio/studio-api-deployment.yaml
+    set:
+      studioApi.defaultOrganizationId: 3f2504e0-4f89-41d3-9a0c-0305e82c3301
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DEFAULT_ORGANIZATION_ID
+            value: 3f2504e0-4f89-41d3-9a0c-0305e82c3301
+
+  - it: refuses a name
+    template: templates/studio/studio-api-deployment.yaml
+    set:
+      studioApi.defaultOrganizationId: Default Organization
+    asserts:
+      - failedTemplate:
+          errorPattern: must be the id of an organization
