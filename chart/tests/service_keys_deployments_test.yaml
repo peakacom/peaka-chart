@@ -15,6 +15,8 @@ set:
   mongodb.tls.enabled: false
   permify.app.server.http.port: 3476
   jwt.existingSecret: my-jwt
+  # redhat-certified's values.schema.json requires the registry key.
+  peakaContainerRegistryAccessSecret.gcpRegistryAuth.password: test-only
 tests:
   - it: data-rest gets the signing key only
     template: templates/data-rest/deployment.yaml

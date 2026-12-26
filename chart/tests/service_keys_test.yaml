@@ -5,6 +5,9 @@ templates:
 release:
   name: peaka
   namespace: peaka
+set:
+  # redhat-certified's values.schema.json requires the registry key.
+  peakaContainerRegistryAccessSecret.gcpRegistryAuth.password: test-only
 tests:
   - it: makes both keys when none is given
     asserts:
