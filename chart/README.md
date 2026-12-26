@@ -378,6 +378,22 @@ Security notes:
 - For air-gapped installs, mirror `cr.fluentbit.io/fluent/fluent-bit` and `o2cr.ai/openobserve/openobserve`
   and set `logging.fluentBit.image` / `logging.openobserve.image` to the mirrored names.
 
+### Sign-in with several organizations
+With one organization, or without automatic single sign-on, there is nothing to set. With several organizations, the
+login page asks for the organization at the first sign-in in a browser. To start with one of them instead, set its id:
+```yaml
+studioApi:
+  defaultOrganizationId: "<organization id>"
+```
+Copy the id from the organization's home page in Studio. The setting only says where a sign-in starts:
+- A link that names an organization or a project, and the organization used last in the browser, come first.
+- Someone who is not in the default organization is signed in to the one they are in, if it uses the same single
+  sign-on provider and client. In several, they choose.
+- `/login?sso=choose` always asks, and `/login?organizationId=<organization id>` opens one organization.
+
+An id that no organization has is ignored; studio-api logs a warning. The setting needs a be-studio-api and a
+fe-studio-app later than the ones of chart version `1.1.0-beta.35`; older ones ignore it.
+
 ### Service keys
 studio-api and data-rest each sign or hash with a key of the installation. The chart keeps both in the Secret
 `<fullname>-service-keys`, and each service gets only its own:

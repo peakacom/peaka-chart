@@ -2688,6 +2688,9 @@ studioApi:
       memory: 2Gi
   nodeSelector: {}
   affinity: {}
+  # Only with several organizations: the id of the one a sign-in starts with when the address names none.
+  # Empty: the login page asks. See "Sign-in with several organizations" in the README.
+  defaultOrganizationId: ""
   # Readiness gates on these health contributors (see other services for notes).
   readinessHealthGroup: "readinessState,db,redis,mongo"
   # Liveness hits the dependency-free availability probe so a dependency outage
