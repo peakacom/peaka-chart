@@ -75,6 +75,13 @@ spec:
                   name: {{ include "peaka.fullname" . }}-studio-predefined-users-secret
                   key: predefined-users.json
             {{- include "peaka.serviceKeys.env" (dict "root" $ "key" "GOVERNANCE_RANDOM_HASH_KEY") | nindent 12 }}
+            {{- with .Values.studioApi.defaultOrganizationId }}
+            {{- if not (regexMatch "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$" (toString .)) }}
+            {{- fail "studioApi.defaultOrganizationId must be the id of an organization (a UUID), not its name" }}
+            {{- end }}
+            - name: DEFAULT_ORGANIZATION_ID
+              value: {{ . | quote }}
+            {{- end }}
             {{- with .Values.studioApi.readinessHealthGroup }}
             - name: MANAGEMENT_ENDPOINT_HEALTH_GROUP_READINESS_INCLUDE
               value: {{ . | quote }}
