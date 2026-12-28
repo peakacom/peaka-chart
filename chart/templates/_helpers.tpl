@@ -731,6 +731,18 @@ false
 {{- end -}}
 
 {{/*
+Retries of Trino's metastore calls. A pod on a lost node stays behind the metastore Service until Kubernetes notices
+(about 50 s), longer than Trino's default 30 s of retries.
+*/}}
+{{- define "peaka.hive.clientRetry" -}}
+hive.metastore.thrift.client.connect-timeout=1s
+hive.metastore.thrift.client.max-retry-time=90s
+hive.metastore.thrift.client.max-retries=300
+hive.metastore.thrift.client.min-backoff-delay=200ms
+hive.metastore.thrift.client.max-backoff-delay=1s
+{{- end -}}
+
+{{/*
 Define peaka.objectStore.host
 */}}
 {{- define "peaka.objectStore.host" -}}
