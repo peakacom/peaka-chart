@@ -21,6 +21,11 @@ spec:
         {{- if not .Values.jwt.existingSecret }}
         checksum/jwt: {{ include "peaka.jwt.checksum" . }}
         {{- end }}
+        {{- if gt (int .Values.collabSharedb.replicaCount) 1 }}
+        {{- with include "peaka.redisKafka.annotation" . }}
+        {{- . | nindent 8 }}
+        {{- end }}
+        {{- end }}
     spec:
       imagePullSecrets:
         {{- if .Values.peakaContainerRegistryAccessSecret }}
@@ -55,6 +60,9 @@ spec:
             - configMapRef:
                 name: {{ include "peaka.fullname" . }}-env-config
           {{- if gt (int .Values.collabSharedb.replicaCount) 1 }}
+            {{- with include "peaka.redisKafka.envFrom" . }}
+            {{- . | nindent 12 }}
+            {{- end }}
           env:
             # The pods send each other the document changes over Redis.
             - name: SHAREDB_REDIS_PUBSUB_ENABLED
