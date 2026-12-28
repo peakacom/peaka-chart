@@ -328,6 +328,11 @@ externalPostgresql:
 # metastore for internal iceberg
 hiveMetastore:
   enabled: true
+  # With more than one replica the pods prefer different nodes and a PodDisruptionBudget keeps node drains to one
+  # pod at a time. Each replica opens its own connection pools to PostgreSQL.
+  replicaCount: 1
+  # Replaces the default node spread when set.
+  affinity: {}
   image:
     registry:
     name: hive-metastore
