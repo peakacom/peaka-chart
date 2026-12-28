@@ -54,6 +54,16 @@ spec:
             - "max_connections={{ default 1000 .Values.postgresql.config.max_connections }}"
             - "-c"
             - "listen_addresses=*"
+            # Drop the connections of a pod whose node is gone after about 30 s. Otherwise its open transaction
+            # keeps its row locks and blocks the other replicas.
+            - "-c"
+            - "tcp_keepalives_idle=15"
+            - "-c"
+            - "tcp_keepalives_interval=5"
+            - "-c"
+            - "tcp_keepalives_count=3"
+            - "-c"
+            - "tcp_user_timeout=30000"
           ports:
             - containerPort: 5432
               name: postgres

@@ -4,6 +4,7 @@ templates:
   - templates/hive-metastore/statefulset.yaml
   - templates/hive-metastore/pdb.yaml
   - templates/hive-metastore/configmap.yaml
+  - templates/trino/configmap-catalog.yaml
 release:
   name: peaka
   namespace: peaka
@@ -48,6 +49,16 @@ tests:
           path: spec.maxUnavailable
           value: 1
         template: templates/hive-metastore/pdb.yaml
+
+  - it: lets Trino retry longer than a lost node stays in the Service
+    template: templates/trino/configmap-catalog.yaml
+    asserts:
+      - matchRegex:
+          path: data["iceberg.properties"]
+          pattern: hive.metastore.thrift.client.max-retry-time=90s\n
+      - matchRegex:
+          path: data["hive.properties"]
+          pattern: hive.metastore.thrift.client.max-retry-time=90s\n
 
   - it: keeps the affinity that is set
     set:
