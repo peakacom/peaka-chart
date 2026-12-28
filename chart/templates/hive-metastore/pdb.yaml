@@ -1,0 +1,15 @@
+{{- if gt (int .Values.hiveMetastore.replicaCount) 1 }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ template "peaka.hive.name" . }}
+  labels:
+    app.kubernetes.io/name: {{ template "peaka.hive.name" . }}
+    {{- include "peaka.labels" . | nindent 4 }}
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ template "peaka.hive.name" . }}
+      {{- include "peaka.selectorLabels" . | nindent 6 }}
+{{- end }}
