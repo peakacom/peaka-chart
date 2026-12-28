@@ -61,3 +61,22 @@ tests:
           value:
             nodeAffinity: {}
         template: templates/collab-sharedb/deployment.yaml
+
+  - it: takes the credentials of an external Redis with two replicas
+    set:
+      collabSharedb.replicaCount: 2
+      redis.enabled: false
+      externalRedis:
+        enabled: true
+        host: redis.example.com
+        password: s3cret
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].envFrom
+          content:
+            secretRef:
+              name: peaka-redis-kafka-credentials
+        template: templates/collab-sharedb/deployment.yaml
+      - exists:
+          path: spec.template.metadata.annotations["checksum/redis-kafka-credentials"]
+        template: templates/collab-sharedb/deployment.yaml

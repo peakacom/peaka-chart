@@ -39,6 +39,55 @@ stay deployed (e.g. migration staging buckets still living there).
 {{- end -}}
 {{- end }}
 
+{{- define "peaka.validate.redis" }}
+{{- $r := .Values.externalRedis -}}
+{{- if and .Values.redis.enabled $r.enabled -}}
+{{- fail "You cannot enable both redis.enabled and externalRedis.enabled at the same time." }}
+{{- end }}
+{{- if $r.enabled -}}
+{{- if not (has $r.mode (list "single" "sentinel")) -}}
+{{- fail (printf "externalRedis.mode must be single or sentinel, got %v." $r.mode) }}
+{{- end }}
+{{- if and (eq $r.mode "single") (not $r.host) -}}
+{{- fail "externalRedis.host must not be empty when externalRedis.mode is single." }}
+{{- end }}
+{{- if and (eq $r.mode "sentinel") (or (not $r.sentinel.addresses) (not $r.sentinel.masterName)) -}}
+{{- fail "externalRedis.sentinel.addresses and externalRedis.sentinel.masterName must be set when externalRedis.mode is sentinel." }}
+{{- end }}
+{{- end }}
+{{- end }}
+
+{{- define "peaka.validate.kafka" }}
+{{- $k := .Values.externalKafka -}}
+{{- if and .Values.kafka.enabled $k.enabled -}}
+{{- fail "You cannot enable both kafka.enabled and externalKafka.enabled at the same time." }}
+{{- end }}
+{{- if $k.enabled -}}
+{{- if not $k.bootstrapServers -}}
+{{- fail "externalKafka.bootstrapServers must not be empty when externalKafka.enabled is true." }}
+{{- end }}
+{{- if not (has $k.securityProtocol (list "PLAINTEXT" "SSL" "SASL_PLAINTEXT" "SASL_SSL")) -}}
+{{- fail (printf "externalKafka.securityProtocol must be PLAINTEXT, SSL, SASL_PLAINTEXT or SASL_SSL, got %v." $k.securityProtocol) }}
+{{- end }}
+{{- if hasPrefix "SASL_" $k.securityProtocol -}}
+{{- if not (has $k.sasl.mechanism (list "PLAIN" "SCRAM-SHA-256" "SCRAM-SHA-512")) -}}
+{{- fail (printf "externalKafka.sasl.mechanism must be PLAIN, SCRAM-SHA-256 or SCRAM-SHA-512, got %v." $k.sasl.mechanism) }}
+{{- end }}
+{{- if or (not $k.sasl.username) (not $k.sasl.password) -}}
+{{- fail "externalKafka.sasl.username and externalKafka.sasl.password must be set when externalKafka.securityProtocol uses SASL." }}
+{{- end }}
+{{- end }}
+{{- if $k.clientCertificate.cert -}}
+{{- if not (hasSuffix "SSL" $k.securityProtocol) -}}
+{{- fail "externalKafka.clientCertificate needs externalKafka.securityProtocol SSL or SASL_SSL." }}
+{{- end }}
+{{- if not (contains "BEGIN PRIVATE KEY" (toString $k.clientCertificate.key)) -}}
+{{- fail "externalKafka.clientCertificate.key must be an unencrypted PKCS#8 key (BEGIN PRIVATE KEY). Convert it with: openssl pkcs8 -topk8 -nocrypt -in client.key" }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+
 {{- define "peaka.validate.logging" }}
 {{- $fb := .Values.logging.fluentBit -}}
 {{- if $fb.enabled -}}

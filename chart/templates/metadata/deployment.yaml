@@ -18,6 +18,9 @@ spec:
         {{- include "peaka.labels" . | nindent 8 }}
       annotations:
         checksum/config: {{ include (print $.Template.BasePath "/env-configmap.yaml") . | sha256sum }}
+        {{- with include "peaka.redisKafka.annotation" . }}
+        {{- . | nindent 8 }}
+        {{- end }}
     spec:
       imagePullSecrets:
         {{- if .Values.peakaContainerRegistryAccessSecret }}
@@ -40,11 +43,20 @@ spec:
           envFrom:
             - configMapRef:
                 name: {{ include "peaka.fullname" . }}-env-config
-          {{- if eq (include "peaka.customCA.javaEnabled" .) "true" }}
+            {{- with include "peaka.redisKafka.envFrom" . }}
+            {{- . | nindent 12 }}
+            {{- end }}
+          {{- $clientCertMount := include "peaka.kafka.clientCert.volumeMount" . }}
+          {{- if or $clientCertMount (eq (include "peaka.customCA.javaEnabled" .) "true") }}
           volumeMounts:
+            {{- with $clientCertMount }}
+            {{- . | nindent 12 }}
+            {{- end }}
+            {{- if eq (include "peaka.customCA.javaEnabled" .) "true" }}
             - name: custom-ca-truststore
               mountPath: /truststore
               readOnly: true
+            {{- end }}
           {{- end }}
           {{- with .Values.metadataService.resources }}
           resources:
@@ -67,8 +79,12 @@ spec:
           readinessProbe:
             {{- toYaml . | nindent 12 }}
           {{- end }}
-      {{- if eq (include "peaka.customCA.javaEnabled" .) "true" }}
+      {{- $clientCertVolume := include "peaka.kafka.clientCert.volume" . }}
+      {{- if or $clientCertVolume (eq (include "peaka.customCA.javaEnabled" .) "true") }}
       volumes:
+        {{- with $clientCertVolume }}
+        {{- . | nindent 8 }}
+        {{- end }}
         {{- if eq (include "peaka.customCA.importEnabled" .) "true" }}
         - name: custom-ca-certs
           configMap:
