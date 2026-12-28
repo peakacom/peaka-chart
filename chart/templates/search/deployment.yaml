@@ -18,6 +18,9 @@ spec:
         {{- include "peaka.labels" . | nindent 8 }}
       annotations:
         checksum/config: {{ include (print $.Template.BasePath "/env-configmap.yaml") . | sha256sum }}
+        {{- with include "peaka.redisKafka.annotation" . }}
+        {{- . | nindent 8 }}
+        {{- end }}
     spec:
       {{- /* No migrator here: the search tables in code2db are created by studio-api's changelog (code2:248 on),
            so studio-api must roll out first; the be-ai-rest changelog this init container ran is unrelated to search. */}}
@@ -42,6 +45,9 @@ spec:
           envFrom:
             - configMapRef:
                 name: {{ include "peaka.fullname" . }}-env-config
+            {{- with include "peaka.redisKafka.envFrom" . }}
+            {{- . | nindent 12 }}
+            {{- end }}
           {{- if .Values.searchService.allowInsecureTls }}
           env:
             - name: ALLOW_INSECURE_TLS
@@ -64,12 +70,18 @@ spec:
             {{- toYaml . | nindent 12 }}
           {{- end }}
           volumeMounts:
+            {{- with include "peaka.kafka.clientCert.volumeMount" . }}
+            {{- . | nindent 12 }}
+            {{- end }}
           {{- if eq (include "peaka.customCA.enabled" .) "true" }}
             - name: custom-ca-bundle
               mountPath: /custom-ca-bundle
               readOnly: true
           {{- end }}
       volumes:
+        {{- with include "peaka.kafka.clientCert.volume" . }}
+        {{- . | nindent 8 }}
+        {{- end }}
       {{- if eq (include "peaka.customCA.enabled" .) "true" }}
         - name: custom-ca-certs
           configMap:

@@ -1,0 +1,43 @@
+# Run from the repo root: helm unittest chart
+suite: external Redis and Kafka validation
+templates:
+  - templates/validate.yaml
+set:
+  secretStoreService.useFormerDefaultKey: true
+tests:
+  - it: refuses the in-chart and the external Redis together
+    set:
+      externalRedis.enabled: true
+    asserts:
+      - failedTemplate:
+          errorPattern: You cannot enable both redis.enabled and externalRedis.enabled
+  - it: refuses Sentinel without a master name
+    set:
+      redis.enabled: false
+      externalRedis.enabled: true
+      externalRedis.mode: sentinel
+      externalRedis.sentinel.addresses: ["s1:26379"]
+    asserts:
+      - failedTemplate:
+          errorPattern: externalRedis.sentinel.masterName must be set
+  - it: refuses SASL without a password
+    set:
+      kafka.enabled: false
+      externalKafka.enabled: true
+      externalKafka.bootstrapServers: ["k1:9092"]
+      externalKafka.securityProtocol: SASL_PLAINTEXT
+      externalKafka.sasl.username: peaka
+    asserts:
+      - failedTemplate:
+          errorPattern: externalKafka.sasl.password must be set
+  - it: refuses a client key that Java cannot read
+    set:
+      kafka.enabled: false
+      externalKafka.enabled: true
+      externalKafka.bootstrapServers: ["k1:9093"]
+      externalKafka.securityProtocol: SSL
+      externalKafka.clientCertificate.cert: CERT
+      externalKafka.clientCertificate.key: "-----BEGIN RSA PRIVATE KEY-----"
+    asserts:
+      - failedTemplate:
+          errorPattern: unencrypted PKCS#8 key

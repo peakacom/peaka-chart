@@ -479,6 +479,21 @@ kafka:
     interbroker:
       protocol: PLAINTEXT
 
+# If you would like to use your own Kafka, disable kafka, enable this and fill in the connection details below. The
+# certificate authority of a TLS listener goes into global.customCACertificates.
+externalKafka:
+  enabled: false
+  bootstrapServers: []       # e.g. ["kafka-1.example.com:9092", "kafka-2.example.com:9092"]
+  securityProtocol: PLAINTEXT    # PLAINTEXT, SSL, SASL_PLAINTEXT or SASL_SSL
+  sasl:
+    mechanism: SCRAM-SHA-512     # PLAIN, SCRAM-SHA-256 or SCRAM-SHA-512
+    username: ""
+    password: ""
+  # PEM client certificate and its unencrypted PKCS#8 key, only for brokers that ask for one (mTLS).
+  clientCertificate:
+    cert: ""
+    key: ""
+
 # Peaka requires MongoDB to operate
 # This section is the values of a Peaka managed MongoDB distribution.
 # For the full list of values, see https://github.com/bitnami/charts/blob/main/bitnami/mongodb/values.yaml
@@ -548,6 +563,25 @@ redis:
         memory: 2Gi
   networkPolicy:
     enabled: false
+
+# If you would like to use your own Redis, disable redis, enable this and fill in the connection details below. Redis
+# Cluster is not supported. The certificate authority of a TLS server goes into global.customCACertificates.
+externalRedis:
+  enabled: false
+  mode: single               # single or sentinel
+  # Address of the server, for mode single.
+  host: ""
+  port: 6379
+  # For mode sentinel. The user name and password here are those of the Sentinels themselves.
+  sentinel:
+    addresses: []            # e.g. ["sentinel-1.example.com:26379", "sentinel-2.example.com:26379"]
+    masterName: ""
+    username: ""
+    password: ""
+  username: ""               # leave empty for the default user
+  password: ""
+  tls:
+    enabled: false           # applies to the Sentinels too
 
 permify:
   enabled: true

@@ -1,0 +1,148 @@
+# Run from the repo root: helm unittest chart
+suite: external Redis and Kafka
+templates:
+  - templates/env-configmap.yaml
+  - templates/redis-kafka-credentials-secret.yaml
+  - templates/data-cache/deployment.yaml
+  - templates/kafka-connect/deployment.yaml
+release:
+  name: peaka
+  namespace: peaka
+set:
+  kafkaConnect.enabled: true
+tests:
+  - it: keeps the in-chart Redis and Kafka by default
+    asserts:
+      - equal:
+          path: data.REDIS_SINGLE_SERVER_ADDRESS
+          value: redis://peaka-redis-master.peaka.svc.cluster.local:6379
+        template: templates/env-configmap.yaml
+      - equal:
+          path: data.BOOTSTRAP_ADDRESS
+          value: peaka-kafka.peaka.svc.cluster.local:9092
+        template: templates/env-configmap.yaml
+      - notExists:
+          path: data.REDIS_MODE
+        template: templates/env-configmap.yaml
+      - notExists:
+          path: data.KAFKA_SECURITY_PROTOCOL
+        template: templates/env-configmap.yaml
+      - hasDocuments:
+          count: 0
+        template: templates/redis-kafka-credentials-secret.yaml
+      - lengthEqual:
+          path: spec.template.spec.containers[0].envFrom
+          count: 1
+        template: templates/data-cache/deployment.yaml
+
+  - it: connects to a single Redis with a password that only the Secret holds
+    set:
+      redis.enabled: false
+      externalRedis:
+        enabled: true
+        host: redis.example.com
+        port: 6380
+        password: s3cret
+    asserts:
+      - equal:
+          path: data.REDIS_SINGLE_SERVER_ADDRESS
+          value: redis://redis.example.com:6380
+        template: templates/env-configmap.yaml
+      - equal:
+          path: data.REDIS_PORT
+          value: "6380"
+        template: templates/env-configmap.yaml
+      - notExists:
+          path: data.REDIS_PASSWORD
+        template: templates/env-configmap.yaml
+      - equal:
+          path: data
+          value:
+            REDIS_PASSWORD: czNjcmV0
+        template: templates/redis-kafka-credentials-secret.yaml
+      - contains:
+          path: spec.template.spec.containers[0].envFrom
+          content:
+            secretRef:
+              name: peaka-redis-kafka-credentials
+        template: templates/data-cache/deployment.yaml
+      - exists:
+          path: spec.template.metadata.annotations["checksum/redis-kafka-credentials"]
+        template: templates/data-cache/deployment.yaml
+
+  - it: finds the Redis master through Sentinel
+    template: templates/env-configmap.yaml
+    set:
+      redis.enabled: false
+      externalRedis:
+        enabled: true
+        mode: sentinel
+        sentinel:
+          addresses: ["s1:26379", "s2:26379"]
+          masterName: mymaster
+    asserts:
+      - equal:
+          path: data.REDIS_SENTINEL_ADDRESSES
+          value: s1:26379,s2:26379
+      - equal:
+          path: data.REDIS_SENTINEL_MASTER_NAME
+          value: mymaster
+      # be-search-service refuses an empty address, and some Java services refuse a missing host name.
+      - notExists:
+          path: data.REDIS_SINGLE_SERVER_ADDRESS
+      - equal:
+          path: data.REDIS_SINGLE_SERVER_HOST_NAME
+          value: ""
+
+  - it: gives the Connect worker and its connector clients the Kafka login and the client certificate
+    set:
+      kafka.enabled: false
+      externalKafka:
+        enabled: true
+        bootstrapServers: ["k1:9093", "k2:9093"]
+        securityProtocol: SASL_SSL
+        sasl:
+          username: peaka
+          password: s3cret
+        clientCertificate:
+          cert: CERT
+          key: "-----BEGIN PRIVATE KEY-----"
+    asserts:
+      - equal:
+          path: data.BOOTSTRAP_ADDRESS
+          value: k1:9093,k2:9093
+        template: templates/env-configmap.yaml
+      - equal:
+          path: stringData.jaas-config
+          value: org.apache.kafka.common.security.scram.ScramLoginModule required username="peaka" password="s3cret";
+        template: templates/redis-kafka-credentials-secret.yaml
+        documentSelector:
+          path: metadata.name
+          value: peaka-kafka-connect-sasl
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CONNECT_CONSUMER_SASL_JAAS_CONFIG
+            valueFrom:
+              secretKeyRef:
+                name: peaka-kafka-connect-sasl
+                key: jaas-config
+        template: templates/kafka-connect/deployment.yaml
+      # Without this the image writes the password to its log.
+      - matchRegex:
+          path: spec.template.spec.containers[0].env[?(@.name=="SENSITIVE_PROPERTIES")].value
+          pattern: CONNECT_ADMIN_SASL_JAAS_CONFIG
+        template: templates/kafka-connect/deployment.yaml
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CONNECT_SSL_KEYSTORE_LOCATION
+            value: /secrets/kafka-client/keystore.pem
+        template: templates/kafka-connect/deployment.yaml
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: kafka-client-cert
+            mountPath: /secrets/kafka-client
+            readOnly: true
+        template: templates/kafka-connect/deployment.yaml
