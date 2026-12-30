@@ -1,0 +1,45 @@
+# Run from the repo root: helm unittest chart
+suite: collab-sharedb Mongo layout
+templates:
+  - templates/env-configmap.yaml
+release:
+  name: peaka
+  namespace: peaka
+set:
+  # redhat-certified's values.schema.json requires the registry key.
+  peakaContainerRegistryAccessSecret.gcpRegistryAuth.password: test-only
+  # CI runs without the subchart archives (chart/charts); these are the subcharts' own defaults.
+  minio.service.port: 9000
+  kafka.service.ports.client: 9092
+  mongodb.service.ports.mongodb: 27017
+  mongodb.tls.enabled: false
+  permify.app.server.http.port: 3476
+tests:
+  - it: is one database per project by default
+    asserts:
+      - equal:
+          path: data.SHAREDB_MONGO_LAYOUT
+          value: database-per-app
+
+  - it: is one database per project when the value is emptied
+    set:
+      collabSharedb.mongoLayout: ""
+    asserts:
+      - equal:
+          path: data.SHAREDB_MONGO_LAYOUT
+          value: database-per-app
+
+  - it: can be the shared database
+    set:
+      collabSharedb.mongoLayout: shared-database
+    asserts:
+      - equal:
+          path: data.SHAREDB_MONGO_LAYOUT
+          value: shared-database
+
+  - it: refuses another value
+    set:
+      collabSharedb.mongoLayout: shared
+    asserts:
+      - failedTemplate:
+          errorPattern: it is database-per-app or shared-database

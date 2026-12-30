@@ -1941,6 +1941,14 @@ collabSharedb:
   # is set, and get a PodDisruptionBudget. Needs be-collab-sharedb v1.0.6 or later:
   # with an older one, users on different pods do not see each other's changes and overwrite them.
   replicaCount: 1
+  # Where a project's documents are kept in MongoDB: "database-per-app" (one database per project) or
+  # "shared-database" (all projects in the one database peaka_sharedb). Needs a be-collab-sharedb later than v1.0.6;
+  # an older one ignores it and keeps one database per project.
+  # New install: set it to "shared-database" before the first project is made, and leave it.
+  # Install that already has projects: do NOT just change it. The projects have to be moved with be-collab-sharedb's
+  # migrate/move.js while collab-sharedb is stopped; until they are, collab-sharedb refuses to open them
+  # (no data is lost, and setting the value back makes them open again).
+  mongoLayout: database-per-app
   image:
     name: be-collab-sharedb
     tag: v1.0.6-redhat_ubi

@@ -278,6 +278,11 @@ JWT_RSA_PUBLIC_KEY_PATH: /secrets/jwt/rsa/publickey.pem
 PUBLIC_CERT: /secrets/jwt/rsa/publickey.pem
 
 SHAREDB_MONGO: {{ include "peaka.mongodb.url" . }}
+{{- $sharedbLayout := default "database-per-app" .Values.collabSharedb.mongoLayout }}
+{{- if not (has $sharedbLayout (list "database-per-app" "shared-database")) }}
+{{- fail (printf "collabSharedb.mongoLayout is %q; it is database-per-app or shared-database." $sharedbLayout) }}
+{{- end }}
+SHAREDB_MONGO_LAYOUT: {{ $sharedbLayout | quote }}
 
 APP_BASEDIR: /metadata
 GITHUB_ENABLED: "false"
