@@ -1,0 +1,170 @@
+{{- if .Values.trino.gateway.enabled }}
+{{- $name := include "peaka.trino.gateway.fullname" . }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    app: {{ template "peaka.trino.fullname" . }}
+    release: {{ .Release.Name }}
+    component: gateway
+    app.kubernetes.io/name: {{ $name }}
+    {{- include "peaka.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.trino.gateway.replicaCount }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app: {{ template "peaka.trino.fullname" . }}
+      release: {{ .Release.Name }}
+      component: gateway
+  template:
+    metadata:
+      labels:
+        app: {{ template "peaka.trino.fullname" . }}
+        release: {{ .Release.Name }}
+        component: gateway
+        app.kubernetes.io/name: {{ $name }}
+        {{- include "peaka.labels" . | nindent 8 }}
+      annotations:
+        checksum/config: {{ include "peaka.trino.gateway.config" . | sha256sum }}
+    spec:
+      imagePullSecrets:
+        {{- if .Values.peakaContainerRegistryAccessSecret }}
+        - name: {{ .Values.peakaContainerRegistryAccessSecret.name }}
+        {{- end }}
+        {{- range $_, $secret := .Values.imagePullSecrets }}
+        - name: {{ $secret }}
+        {{- end }}
+      {{- if .Values.trino.podSecurityContext.enabled }}
+      securityContext:
+        {{- toYaml .Values.trino.securityContext | nindent 8 }}
+      {{- end }}
+      initContainers:
+        # Gateway creates its tables itself, but not its database. With the bundled PostgreSQL the role may create
+        # one; with your own PostgreSQL create the database beforehand, and this only checks that it is there.
+        - name: database
+          image: {{ default (include "peaka.image.registry" .) .Values.postgresql.image.registry }}/{{ .Values.postgresql.image.name }}:{{ .Values.postgresql.image.tag }}
+          env:
+            - name: PGHOST
+              value: {{ include "peaka.postgresql.host" . | quote }}
+            - name: PGPORT
+              value: {{ include "peaka.postgresql.port" . | quote }}
+            - name: PGUSER
+              value: {{ include "peaka.postgresql.user" . | quote }}
+            - name: PGDATABASE
+              value: {{ include "peaka.postgresql.database" . | quote }}
+            - name: PGSSLMODE
+              value: {{ ternary "require" "prefer" (eq (include "peaka.postgresql.ssl" .) "true") }}
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $name }}
+                  key: database-password
+            - name: GATEWAY_DATABASE
+              value: {{ .Values.trino.gateway.database | quote }}
+          command: ["bash", "-c"]
+          args:
+            - |
+              exists() { [ "$(psql -X -At -c "SELECT 1 FROM pg_database WHERE datname = '${GATEWAY_DATABASE}'")" = 1 ]; }
+              # Another Gateway pod may create it at the same moment: what counts is that it is there afterwards.
+              exists || psql -X -q -c "CREATE DATABASE \"${GATEWAY_DATABASE}\"" || exists
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+      containers:
+        - name: trino-gateway
+          image: {{ .Values.trino.gateway.image.repository }}:{{ .Values.trino.gateway.image.tag }}
+          imagePullPolicy: {{ .Values.trino.gateway.image.pullPolicy }}
+          command:
+            - java
+            {{- range .Values.trino.gateway.jvmOptions }}
+            - {{ . | quote }}
+            {{- end }}
+            - -jar
+            - /usr/lib/trino-gateway/gateway-ha-jar-with-dependencies.jar
+            - /etc/trino-gateway/config.yaml
+          ports:
+            - name: http
+              containerPort: {{ .Values.trino.service.port }}
+              protocol: TCP
+          volumeMounts:
+            - name: config
+              mountPath: /etc/trino-gateway
+              readOnly: true
+          startupProbe:
+            httpGet:
+              path: /trino-gateway/livez
+              port: http
+            periodSeconds: 5
+            failureThreshold: 60
+          livenessProbe:
+            httpGet:
+              path: /trino-gateway/livez
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /trino-gateway/readyz
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 3
+          {{- with .Values.trino.gateway.lifecycle }}
+          lifecycle:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          resources:
+            {{- toYaml .Values.trino.gateway.resources | nindent 12 }}
+      {{- include "peaka.common.nodeSelector" ( dict "nodeSelector" .Values.trino.gateway.nodeSelector "global" $.Values.global) | nindent 6 }}
+      {{- if .Values.trino.gateway.affinity }}
+      affinity:
+        {{- toYaml .Values.trino.gateway.affinity | nindent 8 }}
+      {{- else }}
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels:
+                    app: {{ template "peaka.trino.fullname" . }}
+                    release: {{ .Release.Name }}
+                    component: gateway
+      {{- end }}
+      {{- with .Values.trino.gateway.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      volumes:
+        - name: config
+          secret:
+            secretName: {{ $name }}
+{{- if gt (int .Values.trino.gateway.replicaCount) 1 }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $name }}
+  labels:
+    app.kubernetes.io/name: {{ $name }}
+    {{- include "peaka.labels" . | nindent 4 }}
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: {{ template "peaka.trino.fullname" . }}
+      release: {{ .Release.Name }}
+      component: gateway
+{{- end }}
+{{- end }}

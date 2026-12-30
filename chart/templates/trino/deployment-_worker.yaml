@@ -1,42 +1,44 @@
-{{- /* Restricted clusters render the worker as a StatefulSet instead
-       (statefulset-_worker.yaml): /data/trino is per-pod scratch, so with
-       replicas > 1 a shared RWO PVC multi-attach-fails; volumeClaimTemplates
-       give each replica its own claim. */}}
-{{- if and (gt (int .Values.trino.server.workers) 0) (not .Values.global.openshiftRestricted) }}
+{{- range $name, $spec := include "peaka.trino.clusters" $ | fromYaml }}
+{{- with merge (dict "trinoCluster" (dict "name" $name "spec" ($spec | default dict))) $ }}
+{{- $cluster := . }}
+{{- if gt (int (include "peaka.trino.cluster.workers" .)) 0 }}
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ template "peaka.trino.worker" . }}
+  name: {{ template "peaka.trino.cluster.worker" . }}
   labels:
-    app: {{ template "peaka.trino.fullname" . }}
+    {{- include "peaka.trino.cluster.selectorLabels" . | nindent 4 }}
     chart: {{ template "peaka.chart" . }}
-    release: {{ .Release.Name }}
     heritage: {{ .Release.Service }}
     component: worker
     app.kubernetes.io/name: {{ include "peaka.fullname" . }}-trino-worker
     {{- include "peaka.labels" . | nindent 4 }}
 spec:
+  {{- with .Values.trino.worker.deployment }}
+  progressDeadlineSeconds: {{ .progressDeadlineSeconds }}
   strategy:
-    type: "Recreate"
-  replicas: {{ .Values.trino.server.workers }}
+    {{- toYaml .strategy | nindent 4 }}
+  {{- end }}
+  {{- if not .Values.trino.server.autoscaling.enabled }}
+  replicas: {{ include "peaka.trino.cluster.workers" . }}
+  {{- end }}
   selector:
     matchLabels:
-      app: {{ template "peaka.trino.fullname" . }}
-      release: {{ .Release.Name }}
+      {{- include "peaka.trino.cluster.selectorLabels" . | nindent 6 }}
       component: worker
       app.kubernetes.io/name: {{ include "peaka.fullname" . }}-trino-worker
       {{- include "peaka.selectorLabels" . | nindent 6 }}
   template:
     metadata:
       labels:
-        app: {{ template "peaka.trino.fullname" . }}
-        release: {{ .Release.Name }}
+        {{- include "peaka.trino.cluster.selectorLabels" . | nindent 8 }}
         component: worker
         app.kubernetes.io/name: {{ include "peaka.fullname" . }}-trino-worker
         {{- include "peaka.labels" . | nindent 8 }}
       annotations:
         checksum/config: {{ include (print $.Template.BasePath "/env-configmap.yaml") . | sha256sum }}
-        checksum/worker-config: {{ include (print $.Template.BasePath "/trino/configmap-worker.yaml") . | sha256sum }}
+        checksum/worker-config: {{ printf "%s\n%s" (include "peaka.trino.nodeProperties" .) (include "peaka.trino.worker.files" .) | sha256sum }}
         checksum/catalog-config: {{ include (print $.Template.BasePath "/trino/configmap-catalog.yaml") . | sha256sum }}
     spec:
       imagePullSecrets:
@@ -54,7 +56,7 @@ spec:
       volumes:
         - name: config-volume
           configMap:
-            name: {{ template "peaka.trino.worker" . }}
+            name: {{ template "peaka.trino.cluster.worker" . }}
         - name: catalog-volume
           configMap:
             name: {{ template "peaka.trino.catalog" . }}
@@ -82,8 +84,12 @@ spec:
           secret:
             secretName: {{ include "peaka.fullname" . }}-custom-ca-java-truststore
         {{- end }}
+        {{- if not .Values.global.openshiftRestricted }}
+        # Restricted clusters block emptyDir volumes: there the data directory stays in the container's own
+        # filesystem, which the image leaves writable for the UID the cluster picks.
         - name: trino-var
           emptyDir: {}
+        {{- end }}
       initContainers:
       {{- if eq (include "peaka.customCA.importEnabled" .) "true" }}
         {{- include "peaka.customCA.initContainer.java" (dict "image" (printf "%s/%s:%s" (default (include "peaka.image.registry" .) .Values.trino.image.registry) .Values.trino.image.name .Values.trino.image.tag)) | nindent 8 }}
@@ -93,7 +99,7 @@ spec:
       {{- end }}
       containers:
         - name: {{ .Chart.Name }}-worker
-          image: {{ default (include "peaka.image.registry" .) .Values.trino.image.registry }}/{{ .Values.trino.image.name }}:{{ .Values.trino.image.tag}}
+          image: {{ include "peaka.trino.image" . }}
           imagePullPolicy: {{ .Values.trino.image.pullPolicy }}
           volumeMounts:
             - mountPath: {{ .Values.trino.server.config.path }}/node.properties
@@ -111,18 +117,15 @@ spec:
             - mountPath: {{ .Values.trino.server.config.path }}/log.properties
               name: config-volume
               subPath: log.properties
-            - mountPath: {{ .Values.trino.server.config.path }}/catalog/cat_00000000_0000_0000_0000_000000000000.properties
+            - mountPath: {{ .Values.trino.server.config.path }}/catalog
               name: catalog-volume
-              subPath: cat_00000000_0000_0000_0000_000000000000.properties
-            - mountPath: {{ .Values.trino.server.config.path }}/catalog/cat_00000000_0000_0000_0000_000000000003.properties
-              name: catalog-volume
-              subPath: cat_00000000_0000_0000_0000_000000000003.properties
-            - mountPath: {{ .Values.trino.server.config.path }}/catalog/iceberg.properties
-              name: catalog-volume
-              subPath: iceberg.properties
-            - mountPath: {{ .Values.trino.server.config.path }}/catalog/hive.properties
-              name: catalog-volume
-              subPath: hive.properties
+            {{- if .Values.trino.worker.gracefulShutdown.enabled }}
+            {{- range list "access-control.properties" "access-control-rules.json" }}
+            - mountPath: {{ $.Values.trino.server.config.path }}/{{ . }}
+              name: config-volume
+              subPath: {{ . }}
+            {{- end }}
+            {{- end }}
             {{- range $fileName, $fileContent := .Values.trino.server.kerberosConfig }}
             - mountPath: {{ $.Values.trino.server.kerberosConfigPath }}/{{ $fileName }}
               name: config-volume
@@ -143,8 +146,10 @@ spec:
               mountPath: /truststore
               readOnly: true
             {{- end }}
+            {{- if not .Values.global.openshiftRestricted }}
             - name: trino-var
-              mountPath: /data/trino
+              mountPath: {{ .Values.trino.server.node.dataDir }}
+            {{- end }}
           ports:
             - name: http
               containerPort: {{ .Values.trino.service.port }}
@@ -157,6 +162,25 @@ spec:
           envFrom:
             - configMapRef:
                 name: {{ include "peaka.fullname" . }}-env-config
+          {{- if .Values.trino.worker.gracefulShutdown.enabled }}
+          # Graceful drain: the worker goes to SHUTTING_DOWN so its coordinator gives it no new tasks, finishes
+          # the tasks it has and exits by itself, within terminationGracePeriodSeconds.
+          lifecycle:
+            preStop:
+              exec:
+                command:
+                  - sh
+                  - -c
+                  - |
+                    code=$(curl -s -o /dev/null -w '%{http_code}' -X PUT -H "Content-Type: application/json" \
+                      -H "X-Trino-User: {{ .Values.trino.worker.gracefulShutdown.user }}" \
+                      -d '"SHUTTING_DOWN"' http://localhost:{{ .Values.trino.service.port }}/v1/info/state)
+                    case "$code" in
+                      2*) echo "worker is SHUTTING_DOWN, waiting for the JVM to drain and exit" ;;
+                      *)  echo "graceful shutdown refused (HTTP $code); not waiting for the grace period to expire"; exit 0 ;;
+                    esac
+                    while curl -s -o /dev/null http://localhost:{{ .Values.trino.service.port }}/v1/info; do sleep 5; done
+          {{- end }}
           livenessProbe:
             exec:
               command:
@@ -168,23 +192,44 @@ spec:
             timeoutSeconds: {{ .Values.trino.worker.livenessProbe.timeoutSeconds | default 5 }}
             failureThreshold: {{ .Values.trino.worker.livenessProbe.failureThreshold | default 6 }}
             successThreshold: {{ .Values.trino.worker.livenessProbe.successThreshold | default 1 }}
+          # A worker is of use only to a coordinator of its own environment (peaka.trino.cluster.environment), so it
+          # is ready when it runs and the coordinator behind the cluster's Service is of that environment. During a
+          # rolling update this keeps the old workers in place until the new coordinator has taken over: the new
+          # workers are not ready before that, and the Deployment removes an old one only for a ready new one.
           readinessProbe:
             exec:
               command:
-              # The image's own check, bash builtins only. The old `curl | grep` fails on Trino 484 images (no grep in the base
-              # image) and the pod never becomes ready; the script exists in the 479 and UBI images too.
-              - /usr/lib/trino/bin/health-check
-            initialDelaySeconds: {{ .Values.trino.worker.readinessProbe.initialDelaySeconds | default 20 }}
-            periodSeconds: {{ .Values.trino.worker.readinessProbe.periodSeconds | default 15 }}
+              - bash
+              - -c
+              - >-
+                /usr/lib/trino/bin/health-check &&
+                [[ "$(curl -s -m 3 http://{{ template "peaka.trino.cluster.fullname" . }}:{{ .Values.trino.service.port }}/v1/info)" == *'"environment":"{{ include "peaka.trino.cluster.environment" . }}"'* ]]
+            initialDelaySeconds: {{ .Values.trino.worker.readinessProbe.initialDelaySeconds | default 10 }}
+            periodSeconds: {{ .Values.trino.worker.readinessProbe.periodSeconds | default 5 }}
             timeoutSeconds: {{ .Values.trino.worker.readinessProbe.timeoutSeconds | default 5 }}
             failureThreshold: {{ .Values.trino.worker.readinessProbe.failureThreshold | default 12 }}
             successThreshold: {{ .Values.trino.worker.readinessProbe.successThreshold | default 1 }}
           resources:
-            {{- toYaml .Values.trino.worker.resources | nindent 12 }}
+            {{- toYaml (dig "worker" "resources" .Values.trino.worker.resources .trinoCluster.spec) | nindent 12 }}
+      {{- if .Values.trino.worker.gracefulShutdown.enabled }}
+      terminationGracePeriodSeconds: {{ .Values.trino.worker.terminationGracePeriodSeconds }}
+      {{- end }}
+      {{- with .Values.trino.worker.topologySpreadConstraints }}
+      topologySpreadConstraints:
+        {{- range . }}
+        - {{- toYaml . | nindent 10 }}
+          labelSelector:
+            matchLabels:
+              {{- include "peaka.trino.cluster.selectorLabels" $cluster | nindent 14 }}
+              component: worker
+        {{- end }}
+      {{- end }}
       {{- include "peaka.common.nodeSelector" ( dict "nodeSelector" .Values.trino.worker.nodeSelector "global" $.Values.global) | nindent 6 }}
       {{- with .Values.trino.worker.affinity }}
       affinity:
         {{- toYaml . | nindent 8 }}
       {{- end }}
       {{- include "peaka.common.tolerations" ( dict "tolerations" .Values.trino.worker.tolerations "global" $.Values.global) | nindent 6 }}
+{{- end }}
+{{- end }}
 {{- end }}

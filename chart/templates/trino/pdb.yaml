@@ -1,0 +1,42 @@
+{{- /*
+A node drain takes one coordinator at a time, whichever cluster it belongs to, and one worker of a cluster at a time.
+A pod that is not ready is not held back: a worker is unready while its coordinator is away, and must still be movable.
+*/}}
+{{- if .Values.trino.coordinator.podDisruptionBudget.enabled }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ template "peaka.trino.fullname" . }}-coordinator
+  labels:
+    app: {{ template "peaka.trino.fullname" . }}
+    {{- include "peaka.labels" . | nindent 4 }}
+spec:
+  maxUnavailable: {{ .Values.trino.coordinator.podDisruptionBudget.maxUnavailable }}
+  unhealthyPodEvictionPolicy: AlwaysAllow
+  selector:
+    matchLabels:
+      app: {{ template "peaka.trino.fullname" . }}
+      release: {{ .Release.Name }}
+      component: coordinator
+{{- end }}
+{{- if .Values.trino.worker.podDisruptionBudget.enabled }}
+{{- range $name, $spec := include "peaka.trino.clusters" $ | fromYaml }}
+{{- with merge (dict "trinoCluster" (dict "name" $name "spec" ($spec | default dict))) $ }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ template "peaka.trino.cluster.worker" . }}
+  labels:
+    {{- include "peaka.trino.cluster.selectorLabels" . | nindent 4 }}
+    {{- include "peaka.labels" . | nindent 4 }}
+spec:
+  maxUnavailable: {{ .Values.trino.worker.podDisruptionBudget.maxUnavailable }}
+  unhealthyPodEvictionPolicy: AlwaysAllow
+  selector:
+    matchLabels:
+      {{- include "peaka.trino.cluster.selectorLabels" . | nindent 6 }}
+      component: worker
+{{- end }}
+{{- end }}
+{{- end }}

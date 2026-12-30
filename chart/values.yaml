@@ -1569,6 +1569,53 @@ trino:
   eventListenerProperties: {}
   additionalCatalogs: {}
   tcpRouteEnabled: true
+  # The Trino clusters of the installation: each entry is one coordinator with its own workers, named
+  # <release>-trino-<key>. An entry takes its settings from trino.coordinator, trino.worker and trino.server and may
+  # set its own for these:
+  #   workers: 2
+  #   coordinator: { resources: {} }
+  #   worker: { resources: {} }
+  # Clusters do not know each other. With more than one, enable trino.gateway: it shares the queries between them,
+  # and when one cluster is away (a lost node, an upgrade) new queries go to the others.
+  # Empty: one cluster, named default.
+  clusters: {}
+  # Trino Gateway (https://trinodb.github.io/trino-gateway) in front of the clusters. When enabled, the address the
+  # services use for Trino (<release>-trino) is Gateway's and each query runs on one of the healthy clusters.
+  # It is reachable inside the cluster only.
+  gateway:
+    enabled: false
+    replicaCount: 2
+    image:
+      repository: docker.io/trinodb/trino-gateway
+      tag: "23"
+      pullPolicy: IfNotPresent
+    # Gateway's own database, in the PostgreSQL of the installation. With the bundled PostgreSQL it is created at the
+    # first start; with externalPostgresql create it beforehand, owned by externalPostgresql.username.
+    database: trino_gateway
+    # How often Gateway asks each cluster whether it is up, and how long it waits for the answer. A cluster that
+    # stops answering gets no new queries after interval + timeout at the latest.
+    healthCheck:
+      interval: 5s
+      timeout: 5s
+    jvmOptions:
+      - -XX:MaxRAMPercentage=75.0
+    # Merged over the config.yaml the chart writes, see https://trinodb.github.io/trino-gateway/installation.
+    config: {}
+    resources:
+      requests:
+        cpu: 100m
+        memory: 512Mi
+      limits:
+        memory: 1Gi
+    lifecycle: {}
+    nodeSelector: {}
+    tolerations: []
+    # Empty: the pods prefer different nodes.
+    affinity: {}
+  # A coordinator has no disk. When it starts it reads the catalogs of the projects from data-rest, with this token.
+  # Empty: the chart derives one from the PostgreSQL password.
+  catalogStore:
+    token: ""
   accessControl:
     type: properties
     properties: |
@@ -1580,7 +1627,6 @@ trino:
   # A query that cannot start fails with QUERY_QUEUE_FULL when its group or a parent group (tenants, global)
   # already has `queued` queries waiting: global.queued caps all groups together.
   # Enabling it or changing a number restarts the coordinator (config checksum): running queries fail.
-  # Turning it off again needs the empty resource-groups.* files deleted from the coordinator PVC (see README.md).
   # The numbers are starting points (about half of Peaka cloud's, which has more tenants and a 43G coordinator):
   # size them per install from the coordinator's running-query count. See "Query admission control" in README.md.
   resourceGroups:
@@ -1629,17 +1675,30 @@ trino:
       - -javaagent:/usr/lib/trino/lib/trino-byte-manipulation.jar
     additionalExposedPorts: {}
 
-    # persistence configuration of trino coordinator
-    persistence:
-      # additional annotations for trino coordinator pvc.
-      annotations:
-        helm.sh/resource-policy: keep
-      # additional labels for trino coordinator pvc.
-      labels: {}
-      # storage size of the trino coordinator persistent volume
-      size: 1Gi
-      # storageClass of the trino coordinator persistent volume
-      storageClass: ""
+    # How a coordinator is replaced: the new pod starts beside the old one, which goes when the new one is ready.
+    deployment:
+      progressDeadlineSeconds: 900
+      strategy:
+        type: RollingUpdate
+        rollingUpdate:
+          maxSurge: 1
+          maxUnavailable: 0
+    # Time a starting coordinator has to load its catalogs: periodSeconds x failureThreshold.
+    startupProbe:
+      periodSeconds: 5
+      timeoutSeconds: 5
+      failureThreshold: 120
+    # How long a query waits for the cluster's workers when it has none yet, as right after a coordinator took over.
+    requiredWorkersMaxWait: 1m
+    terminationGracePeriodSeconds: 30
+    lifecycle: {}
+    # Coordinators of different clusters on different nodes: hard (required), soft (preferred) or "" (none).
+    # trino.coordinator.affinity, when set, is used instead.
+    podAntiAffinityPreset: hard
+    # A node drain takes one coordinator at a time, of all clusters together.
+    podDisruptionBudget:
+      enabled: true
+      maxUnavailable: 1
 
     # POC sizing: prod defaults (25G heap) OOMKilled under the cluster
     # LimitRange. Give explicit limits above heap+overhead.
@@ -1719,18 +1778,35 @@ trino:
       # timeoutSeconds: 5
       # failureThreshold: 6
       # successThreshold: 1
+    # How the workers of a cluster are replaced. With maxSurge 100% all new workers start beside the old ones and
+    # are there when the new coordinator takes over; it needs room for a second set of workers for that time.
+    # A lower maxSurge needs less room and leaves the cluster with fewer workers right after the coordinator changed.
+    deployment:
+      progressDeadlineSeconds: 900
+      strategy:
+        type: RollingUpdate
+        rollingUpdate:
+          maxSurge: 100%
+          maxUnavailable: 0
+    # A worker that is stopped finishes its tasks first: preStop puts it in SHUTTING_DOWN and waits for it to exit.
+    # terminationGracePeriodSeconds has to cover two grace periods and the longest task.
+    gracefulShutdown:
+      enabled: true
+      gracePeriodSeconds: 30
+      user: admin
+    terminationGracePeriodSeconds: 600
+    # A node drain takes one worker of a cluster at a time.
+    podDisruptionBudget:
+      enabled: true
+      maxUnavailable: 1
     nodeSelector: {}
     tolerations: []
-    # Spread workers over nodes.
-    affinity:
-      podAntiAffinity:
-        preferredDuringSchedulingIgnoredDuringExecution:
-          - weight: 100
-            podAffinityTerm:
-              topologyKey: kubernetes.io/hostname
-              labelSelector:
-                matchLabels:
-                  component: worker
+    affinity: {}
+    # Spreads the workers of each cluster over the nodes; the chart adds the labelSelector of the cluster's workers.
+    topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: kubernetes.io/hostname
+        whenUnsatisfiable: ScheduleAnyway
   server:
     exchangeManager:
       name: filesystem

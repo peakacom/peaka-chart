@@ -18,6 +18,7 @@ spec:
         {{- include "peaka.labels" . | nindent 8 }}
       annotations:
         checksum/config: {{ include (print $.Template.BasePath "/env-configmap.yaml") . | sha256sum }}
+        checksum/trino-catalog-store: {{ include "peaka.trino.catalogStore.token" . | sha256sum }}
         {{- with include "peaka.serviceKeys.checksum" . }}
         checksum/service-keys: {{ . }}
         {{- end }}
@@ -60,6 +61,7 @@ spec:
               containerPort: 8080
           env:
             {{- include "peaka.serviceKeys.env" (dict "root" $ "key" "PREPARED_STATEMENT_SIGNING_KEY") | nindent 12 }}
+            {{- include "peaka.trino.catalogStore.tokenEnv" . | nindent 12 }}
           envFrom:
             - configMapRef:
                 name: {{ include "peaka.fullname" . }}-env-config

@@ -10,9 +10,9 @@
 #   helm upgrade --install peaka <chart> -f overlays/openshift-restricted.yaml [...]
 #
 # What the flag switches inside the templates (global.openshiftRestricted):
-#   - scratch emptyDirs -> PVCs/volumeClaimTemplates (trino-var,
-#     redis tmp-conf, kafka config/tmp/secret-config)
-#   - Deployment strategy Recreate where an RWO PVC forces it (trino)
+#   - scratch emptyDirs -> PVCs/volumeClaimTemplates (redis tmp-conf,
+#     kafka config/tmp/secret-config)
+#   - trino runs without its data volume: the image leaves the directory writable
 #   - traefik runs without its data and tmp volumes: it writes to neither
 #   - subchart seccompProfile fields stripped (the cluster injects its own)
 #

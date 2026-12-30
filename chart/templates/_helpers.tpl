@@ -235,6 +235,7 @@ STUDIODB_SCHEMA: studio
 
 TRINO_ADDRESS: jdbc:trino://{{ include "peaka.trino.fullname" . }}.{{ .Release.Namespace }}.svc.cluster.local:8080
 TRINO_JDBC_URL: jdbc:trino://{{ include "peaka.trino.fullname" . }}.{{ .Release.Namespace }}.svc.cluster.local:8080/?user=trino
+TRINO_COORDINATOR_JDBC_URLS: {{ include "peaka.trino.coordinatorJdbcUrls" . | quote }}
 {{- if .Values.trino.accessControl }}
 TRINO_ACCESS_CONTROL_ENABLED: "true"
 {{- else }}
@@ -1401,14 +1402,6 @@ Create a default fully qualified schema registry name for monitoring kafka conne
 {{- define "peaka.trino.keytab" -}}
 {{ template "peaka.trino.fullname" . }}-kerberos-keytab
 {{- end -}}
-
-{{- define "peaka.trino.worker" -}}
-{{- printf "%s-%s" .Release.Name "trino-worker" | trunc 63 | trimSuffix "-" -}}
-{{- end -}}
-
-{{- define "peaka.trino.coordinator" -}}
-{{- printf "%s-%s" .Release.Name "trino-coordinator" | trunc 63 | trimSuffix "-" -}}
-{{- end }}
 
 {{- define "peaka.fluentBit.fullname" -}}
 {{- printf "%s-fluent-bit" (include "peaka.fullname" .) | trunc 63 | trimSuffix "-" -}}

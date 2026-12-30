@@ -530,14 +530,48 @@ a cap wait in a queue. Without it, a burst of queries can fill the coordinator a
   often while the cluster has CPU and memory free; lower `global` if the coordinator still stalls.
 - Turning it on or changing a number restarts the Trino coordinator, which fails the queries running at that
   moment: do it in a quiet hour.
-- Turning it off again needs a manual step. The coordinator's PVC is mounted at `/etc/trino`, so the first start
-  with the feature on leaves empty `resource-groups.properties` and `resource-groups.json` files on that PVC, and
-  Trino does not start with an empty `resource-groups.properties`. To loosen the caps without that step, keep
-  `enabled: true` and raise every limit. To turn it off, set `enabled: false` (or `helm rollback` to a revision
-  without it), then delete both files from the coordinator PVC (`<release>-trino-coordinator`) from a temporary
-  pod that mounts it on the coordinator's node (the PVC is ReadWriteOnce), then delete the coordinator pod.
+- Turning it off again is `enabled: false`; it restarts the coordinator like turning it on.
 - Do not also put `resource-groups.properties` or `resource-groups.json` in `trino.coordinator.additionalConfigFiles`;
   the chart refuses to render if you do.
+
+### Trino clusters and Trino Gateway (optional)
+Trino runs as one or more clusters, each a coordinator with its own workers. `trino.clusters` lists them; left empty
+there is one, named `default`. Every cluster is rendered from the same templates (`<release>-trino-<name>-coordinator`,
+`<release>-trino-<name>-worker`, Service `<release>-trino-<name>`) and takes its settings from `trino.coordinator`,
+`trino.worker` and `trino.server` unless the entry sets its own `workers` or `resources`.
+```yaml
+trino:
+  server:
+    workers: 2
+  clusters:
+    a: {}
+    b: {}
+  gateway:
+    enabled: true
+```
+- With more than one cluster enable `trino.gateway`; the chart refuses to render otherwise. The services keep using
+  `<release>-trino`, which is then [Trino Gateway](https://trinodb.github.io/trino-gateway): each query runs on one
+  healthy cluster, and when a cluster is away new queries go to the others. A query that was running on a cluster
+  that stops fails and has to be run again.
+- Trino has no disk. A coordinator reads the catalogs of the projects from data-rest when it starts
+  (`trino.catalogStore`), so a starting coordinator waits for data-rest and data-rest has to run for Trino to start.
+- An upgrade replaces Trino pods the rolling way: a new coordinator starts beside the old one and takes over when it
+  is ready, new workers start beside the old ones (`trino.worker.deployment.strategy`, by default all at once, which
+  needs room for a second set of workers for that time) and old workers finish their tasks before they stop
+  (`trino.worker.gracefulShutdown`).
+- Coordinators of different clusters do not share a node (`trino.coordinator.podAntiAffinityPreset`, `hard` by
+  default): the installation needs at least as many nodes that can take a coordinator as it has clusters.
+- Trino Gateway keeps its state in the database `trino.gateway.database` of the installation's PostgreSQL. With
+  `externalPostgresql`, create that database beforehand, owned by `externalPostgresql.username`.
+
+Upgrading from a chart version where Trino had a disk: the Trino Deployments get new names, so the old pods stop and
+the new ones start once, with a short interruption. The chart kept the coordinator's old claim on purpose; delete it by
+hand afterwards, nothing in it is needed:
+```shell
+kubectl delete -n peaka --ignore-not-found pvc/<release>-trino-coordinator
+```
+In restricted OpenShift mode also delete the claims of the old worker StatefulSet
+(`trino-var-<release>-trino-worker-<n>`). Remove `trino.coordinator.persistence` from your values file.
 
 ## Known Limitations
 - If you are accessing Peaka from a hostname which is not localhost, then you need to enable TLS to access Peaka studio 

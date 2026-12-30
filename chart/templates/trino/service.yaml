@@ -1,3 +1,8 @@
+{{- include "peaka.validate.trinoClusters" . }}
+{{- /*
+The address the services use for Trino (TRINO_ADDRESS, TRINO_JDBC_URL). It stays the same whatever stands behind it:
+Trino Gateway when it is enabled, else the coordinator of the one cluster.
+*/}}
 apiVersion: v1
 kind: Service
 metadata:
@@ -17,13 +22,39 @@ spec:
     {{- if eq .Values.trino.service.type "NodePort" }}
       nodePort: {{ .Values.trino.service.nodePort }}
     {{- end }}
+    {{- if not .Values.trino.gateway.enabled }}
     {{- range $key, $value := .Values.trino.coordinator.additionalExposedPorts }}
     - port: {{ $value.servicePort }}
       name: {{ $value.name }}
       targetPort: {{ $value.port }}
       protocol: {{ $value.protocol }}
     {{- end }}
+    {{- end }}
   selector:
     app: {{ template "peaka.trino.fullname" . }}
     release: {{ .Release.Name }}
+    component: {{ ternary "gateway" "coordinator" .Values.trino.gateway.enabled }}
+{{- range $name, $spec := include "peaka.trino.clusters" $ | fromYaml }}
+{{- with merge (dict "trinoCluster" (dict "name" $name "spec" ($spec | default dict))) $ }}
+---
+{{- /* A cluster's coordinator: its workers register here, Trino Gateway sends it queries, data-rest its catalog statements. */}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ template "peaka.trino.cluster.fullname" . }}
+  labels:
+    {{- include "peaka.trino.cluster.selectorLabels" . | nindent 4 }}
+    chart: {{ template "peaka.chart" . }}
+    heritage: {{ .Release.Service }}
+spec:
+  type: ClusterIP
+  ports:
+    - port: {{ .Values.trino.service.port }}
+      targetPort: http
+      protocol: TCP
+      name: http
+  selector:
+    {{- include "peaka.trino.cluster.selectorLabels" . | nindent 4 }}
     component: coordinator
+{{- end }}
+{{- end }}

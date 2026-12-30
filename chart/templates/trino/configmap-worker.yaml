@@ -1,112 +1,20 @@
-{{- if gt (int .Values.trino.server.workers) 0 }}
+{{- range $name, $spec := include "peaka.trino.clusters" $ | fromYaml }}
+{{- with merge (dict "trinoCluster" (dict "name" $name "spec" ($spec | default dict))) $ }}
+---
+{{- if gt (int (include "peaka.trino.cluster.workers" .)) 0 }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: {{ template "peaka.trino.worker" . }}
+  name: {{ template "peaka.trino.cluster.worker" . }}
   labels:
-    app: {{ template "peaka.trino.fullname" . }}
+    {{- include "peaka.trino.cluster.selectorLabels" . | nindent 4 }}
     chart: {{ template "peaka.chart" . }}
-    release: {{ .Release.Name }}
     heritage: {{ .Release.Service }}
     component: worker
 data:
-  node.properties: |
-    node.environment={{ .Values.trino.server.node.environment }}
-    node.data-dir={{ .Values.trino.server.node.dataDir }}
-    plugin.dir={{ .Values.trino.server.node.pluginDir }}
-  {{- range $configValue := .Values.trino.additionalNodeProperties }}
-    {{ $configValue }}
-  {{- end }}
+  {{- include "peaka.trino.nodeProperties" . | nindent 2 }}
 
-  jvm.config: |
-    -server
-  {{- if .Values.trino.worker.jvm.maxHeapSize }}
-    -Xmx{{ .Values.trino.worker.jvm.maxHeapSize }}
-  {{- else }}
-    -XX:MaxRAMPercentage={{ .Values.trino.worker.jvm.maxRAMPercentage }}
-  {{- end }}
-  {{- with .Values.trino.worker.jvm.maxDirectMemorySize }}
-    -XX:MaxDirectMemorySize={{ . }}
-  {{- end }}
-    -XX:+{{ .Values.trino.worker.jvm.gcMethod.type }}
-    -XX:G1HeapRegionSize={{ .Values.trino.worker.jvm.gcMethod.g1.heapRegionSize }}
-    -XX:+UseGCOverheadLimit
-    -XX:+ExplicitGCInvokesConcurrent
-    -XX:+HeapDumpOnOutOfMemoryError
-    -XX:+ExitOnOutOfMemoryError
-    -Djdk.attach.allowAttachSelf=true
-    -XX:ReservedCodeCacheSize=512M
-    -XX:PerMethodRecompilationCutoff=10000
-    -XX:PerBytecodeRecompilationCutoff=10000
-    -Djdk.nio.maxCachedBufferSize=2000000
-    -Dfile.encoding=UTF-8
-    -XX:+UnlockDiagnosticVMOptions
-  {{- if .Values.trino.server.kerberosConfig }}
-    -Djava.security.krb5.conf={{ .Values.trino.server.kerberosConfigPath }}/krb5.conf
-  {{- end }}
-  {{- if eq (include "peaka.customCA.javaEnabled" .) "true" }}
-    -Djavax.net.ssl.trustStore=/truststore/cacerts
-    -Djavax.net.ssl.trustStorePassword={{ include "peaka.customCA.javaTruststorePassword" . }}
-  {{- end }}
-  {{- range $configValue := .Values.trino.worker.additionalJVMConfig }}
-    {{ $configValue }}
-  {{- end }}
-
-  config.properties: |
-    coordinator=false
-    http-server.http.port={{ .Values.trino.service.port }}
-    http-server.process-forwarded=true
-    query.max-memory={{ .Values.trino.server.config.query.maxMemory }}
-{{- with .Values.trino.worker.config.query.maxMemoryPerNode }}
-    query.max-memory-per-node={{ . }}
+{{ include "peaka.trino.worker.files" . }}
 {{- end }}
-    query.max-length={{ .Values.trino.worker.config.query.maxLength }}
-    catalog.management=DYNAMIC
-  {{- if .Values.trino.worker.config.memory.heapHeadroomPerNode }}
-    memory.heap-headroom-per-node={{ .Values.trino.worker.config.memory.heapHeadroomPerNode }}
-  {{- end }}
-    discovery.uri=http://{{ template "peaka.trino.fullname" . }}:{{ .Values.trino.service.port }}
-  {{- range $configValue := .Values.trino.additionalConfigProperties }}
-    {{ $configValue }}
-  {{- end }}
-  {{ .Values.trino.server.workerExtraConfig | indent 4 }}
-
-  exchange-manager.properties: |
-    exchange-manager.name={{ .Values.trino.server.exchangeManager.name }}
-  {{ if eq .Values.trino.server.exchangeManager.name  "filesystem" }}
-    exchange.base-directory={{ .Values.trino.server.exchangeManager.baseDir }}
-  {{- end }}  
-  {{- range $configValue := .Values.trino.additionalExchangeManagerProperties }}
-    {{ $configValue }}
-  {{- end }}
-
-  log.properties: |
-    io.trino={{ .Values.trino.server.log.trino.level }}
-  {{- range $configValue := .Values.trino.additionalLogProperties }}
-    {{ $configValue }}
-  {{- end }}
-
-{{- if .Values.trino.eventListenerProperties }}
-  event-listener.properties: |
-  {{- range $configValue := .Values.trino.eventListenerProperties }}
-    {{ $configValue }}
-  {{- end }}
-{{ end }}
-
-{{- range $fileName, $fileContent := .Values.trino.server.kerberosConfig }}
-  {{ $fileName | nindent 2 }}: |
-    {{- $fileContent | nindent 4 }}
 {{- end }}
-
-
-{{- range $fileName, $fileContent := .Values.trino.server.hiveConfig }}
-  {{ $fileName | nindent 2 }}: |
-    {{- $fileContent | nindent 4 }}
-{{- end }}
-
-{{- range $fileName, $fileContent := .Values.trino.worker.additionalConfigFiles }}
-  {{ $fileName }}: |
-    {{- $fileContent | nindent 4 }}
-{{- end }}
-
 {{- end }}

@@ -1,0 +1,82 @@
+{{- if .Values.trino.gateway.enabled }}
+{{- /*
+Trino Gateway takes its list of Trino clusters through its API and keeps it in its database. After every install and
+upgrade this Job makes that list the one of trino.clusters: it writes each cluster and removes the ones that are no
+longer in the values. It talks to Gateway only, over HTTP, and needs no access to the Kubernetes API.
+*/}}
+{{- $name := printf "%s-clusters" (include "peaka.trino.gateway.fullname" .) }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $name }}
+  labels:
+    app.kubernetes.io/name: {{ $name }}
+    {{- include "peaka.labels" . | nindent 4 }}
+  annotations:
+    "helm.sh/hook": post-install,post-upgrade
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 900
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ $name }}
+        {{- include "peaka.selectorLabels" . | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      imagePullSecrets:
+        {{- if .Values.peakaContainerRegistryAccessSecret }}
+        - name: {{ .Values.peakaContainerRegistryAccessSecret.name }}
+        {{- end }}
+        {{- range $_, $secret := .Values.imagePullSecrets }}
+        - name: {{ $secret }}
+        {{- end }}
+      {{- if .Values.trino.podSecurityContext.enabled }}
+      securityContext:
+        {{- toYaml .Values.trino.securityContext | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: clusters
+          # The Trino image: it has bash and curl, and the installation pulls it anyway.
+          image: {{ include "peaka.trino.image" . }}
+          imagePullPolicy: {{ .Values.trino.image.pullPolicy }}
+          env:
+            - name: GATEWAY
+              value: http://{{ include "peaka.trino.fullname" . }}:{{ .Values.trino.service.port }}
+            - name: CLUSTERS
+              value: |
+                {{- include "peaka.trino.gateway.backends" . | nindent 16 }}
+          command: ["bash", "-c"]
+          args:
+            - |
+              set -uo pipefail
+              api() { curl -sf -m 10 "$@"; }
+
+              until current=$(api "${GATEWAY}/gateway/backend/all"); do
+                echo "waiting for Trino Gateway at ${GATEWAY}"
+                sleep 3
+              done
+
+              while read -r name address; do
+                [[ -n "${name}" ]] || continue
+                api -o /dev/null -X POST -H 'Content-Type: application/json' "${GATEWAY}/gateway/backend/modify/update" \
+                  -d "{\"name\":\"${name}\",\"proxyTo\":\"${address}\",\"active\":true,\"routingGroup\":\"adhoc\"}" || exit 1
+                echo "cluster ${name}: ${address}"
+              done <<< "${CLUSTERS}"
+
+              # What Gateway holds and the values no longer have.
+              while [[ "${current}" =~ \"name\"[[:space:]]*:[[:space:]]*\"([^\"]+)\"(.*) ]]; do
+                name=${BASH_REMATCH[1]}
+                current=${BASH_REMATCH[2]}
+                [[ $'\n'"${CLUSTERS}" == *$'\n'"${name} "* ]] && continue
+                api -o /dev/null -X POST -d "${name}" "${GATEWAY}/gateway/backend/modify/delete" || exit 1
+                echo "cluster ${name}: removed"
+              done
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+{{- end }}

@@ -1,0 +1,146 @@
+# Run from the repo root: helm unittest chart
+suite: trino clusters
+templates:
+  - templates/trino/deployment-coordinator.yaml
+  - templates/trino/deployment-_worker.yaml
+  - templates/trino/configmap-coordinator.yaml
+  - templates/trino/configmap-worker.yaml
+  - templates/trino/configmap-catalog.yaml
+  - templates/trino/service.yaml
+  - templates/trino/pdb.yaml
+  - templates/trino-gateway/deployment.yaml
+  - templates/trino-gateway/secret.yaml
+  - templates/trino-gateway/job-clusters.yaml
+  - templates/env-configmap.yaml
+release:
+  name: peaka
+  namespace: peaka
+set:
+  # redhat-certified's values.schema.json requires the registry key.
+  peakaContainerRegistryAccessSecret.gcpRegistryAuth.password: test-only
+  # CI runs without the subchart archives (chart/charts); these are the subcharts' own defaults.
+  minio.service.port: 9000
+  kafka.service.ports.client: 9092
+  mongodb.service.ports.mongodb: 27017
+  mongodb.tls.enabled: false
+  permify.app.server.http.port: 3476
+tests:
+  - it: renders one cluster named default, without Trino Gateway
+    asserts:
+      - hasDocuments:
+          count: 1
+        template: templates/trino/deployment-coordinator.yaml
+      - equal:
+          path: metadata.name
+          value: peaka-trino-default-coordinator
+        template: templates/trino/deployment-coordinator.yaml
+      - equal:
+          path: spec.selector.component
+          value: coordinator
+        documentIndex: 0
+        template: templates/trino/service.yaml
+      - hasDocuments:
+          count: 0
+        template: templates/trino-gateway/deployment.yaml
+      - equal:
+          path: data.TRINO_COORDINATOR_JDBC_URLS
+          value: jdbc:trino://peaka-trino-default.peaka.svc.cluster.local:8080/?user=trino
+        template: templates/env-configmap.yaml
+
+  - it: replaces Trino pods beside the old ones and gives them no disk
+    set:
+      global.openshiftRestricted: true
+    asserts:
+      - equal:
+          path: spec.strategy.rollingUpdate.maxUnavailable
+          value: 0
+        template: templates/trino/deployment-coordinator.yaml
+      - equal:
+          path: spec.strategy.rollingUpdate.maxUnavailable
+          value: 0
+        template: templates/trino/deployment-_worker.yaml
+      - notContains:
+          path: spec.template.spec.volumes
+          content:
+            name: trino-var
+          any: true
+        template: templates/trino/deployment-coordinator.yaml
+      - notContains:
+          path: spec.template.spec.volumes
+          content:
+            name: trino-var
+          any: true
+        template: templates/trino/deployment-_worker.yaml
+      - matchRegex:
+          path: data["config.properties"]
+          pattern: catalog\.store=peaka
+        template: templates/trino/configmap-coordinator.yaml
+
+  - it: renders every cluster of the values and puts Trino Gateway in front
+    set:
+      trino.clusters:
+        a: {}
+        b:
+          workers: 3
+      trino.gateway.enabled: true
+    asserts:
+      - hasDocuments:
+          count: 2
+        template: templates/trino/deployment-coordinator.yaml
+      - equal:
+          path: spec.replicas
+          value: 3
+        documentSelector:
+          path: metadata.name
+          value: peaka-trino-b-worker
+        template: templates/trino/deployment-_worker.yaml
+      - matchRegex:
+          path: data["config.properties"]
+          pattern: discovery\.uri=http://peaka-trino-b:8080
+        documentSelector:
+          path: metadata.name
+          value: peaka-trino-b-worker
+        template: templates/trino/configmap-worker.yaml
+      - equal:
+          path: spec.selector.component
+          value: gateway
+        documentIndex: 0
+        template: templates/trino/service.yaml
+      - equal:
+          path: spec.template.spec.affinity.podAntiAffinity.requiredDuringSchedulingIgnoredDuringExecution[0].labelSelector.matchExpressions[0].values
+          value: [a]
+        documentSelector:
+          path: metadata.name
+          value: peaka-trino-a-coordinator
+        template: templates/trino/deployment-coordinator.yaml
+      - equal:
+          path: data.TRINO_COORDINATOR_JDBC_URLS
+          value: jdbc:trino://peaka-trino-a.peaka.svc.cluster.local:8080/?user=trino,jdbc:trino://peaka-trino-b.peaka.svc.cluster.local:8080/?user=trino
+        template: templates/env-configmap.yaml
+      - equal:
+          path: data.TRINO_JDBC_URL
+          value: jdbc:trino://peaka-trino.peaka.svc.cluster.local:8080/?user=trino
+        template: templates/env-configmap.yaml
+      - equal:
+          path: spec.template.spec.containers[0].env[1].value
+          value: |
+            a http://peaka-trino-a.peaka.svc.cluster.local:8080
+            b http://peaka-trino-b.peaka.svc.cluster.local:8080
+        template: templates/trino-gateway/job-clusters.yaml
+
+  - it: refuses several clusters without Trino Gateway
+    set:
+      trino.clusters:
+        a: {}
+        b: {}
+    asserts:
+      - failedTemplate:
+          errorPattern: set trino.gateway.enabled
+        template: templates/trino/service.yaml
+
+  - it: adds a digest of the Trino configuration to the environment
+    asserts:
+      - matchRegex:
+          path: data["node.properties"]
+          pattern: node\.environment=production_[0-9a-f]{8}
+        template: templates/trino/configmap-coordinator.yaml
